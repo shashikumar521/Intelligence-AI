@@ -1,0 +1,6 @@
+{
+  "name": "Intelligence AI",
+  "description": "One intelligent workspace bringing AI conversations, document intelligence, smart summarization, content analysis, and prompt engineering together.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

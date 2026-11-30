@@ -1,0 +1,466 @@
+<!DOCTYPE html><html lang="en" class="scroll-smooth"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Intelligence AI — One Platform. Limitless Intelligence.</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="0c44ff62d416e376===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#151B35',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#EFEFFF',
+        'on-primary-container': '#151B35',
+        'brand-indigo': '#6257E8',
+        'brand-violet': '#8B5CF6',
+        'secondary': '#5346D8',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F3EEFF',
+        'on-secondary-container': '#120068',
+        'surface': '#F8F9FC',
+        'surface-card': '#FFFFFF',
+        'surface-hover': '#F1F0F8',
+        'surface-subtle': '#EDF0FF',
+        'on-surface': '#171C2F',
+        'on-surface-muted': '#565E72',
+        'outline': '#E7EAF1',
+        'outline-strong': '#BEC6DD',
+        'success': '#16A37B',
+        'success-container': '#BCFFE1',
+        'on-success-container': '#002116',
+        'error': '#DC5252',
+        'error-container': '#FFEDEB',
+        'on-error-container': '#410005',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;family=Wix+Madefor+Display:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+
+    @keyframes revealUp {
+      from {
+        opacity: 0.85;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes floatSlow {
+      0%, 100% {
+        transform: translateY(0px);
+      }
+      50% {
+        transform: translateY(-8px);
+      }
+    }
+
+    .anim-reveal-1 { animation: revealUp 450ms cubic-bezier(0.2, 0, 0, 1) both; }
+    .anim-reveal-2 { animation: revealUp 450ms cubic-bezier(0.2, 0, 0, 1) 80ms both; }
+    .anim-reveal-3 { animation: revealUp 450ms cubic-bezier(0.2, 0, 0, 1) 140ms both; }
+    .anim-reveal-4 { animation: revealUp 450ms cubic-bezier(0.2, 0, 0, 1) 180ms both; }
+    .anim-float { animation: floatSlow 9s ease-in-out infinite; }
+
+    .fade-section {
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 450ms cubic-bezier(0.2, 0, 0, 1), transform 450ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .anim-reveal-1, .anim-reveal-2, .anim-reveal-3, .anim-reveal-4, .anim-float {
+        animation: none !important;
+      }
+      .fade-section {
+        opacity: 1 !important;
+        transform: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body id="home" class="bg-surface text-on-surface font-body antialiased overflow-x-hidden">
+  <div class="min-h-screen flex flex-col bg-surface">
+
+    <!-- Slim Sticky Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-surface-card/95 border-b border-outline">
+      <div class="max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl h-16 flex items-center justify-between gap-gutter-md">
+        <!-- Left: Logo & Brand Name -->
+        <a href="#home" class="flex items-center gap-2.5 shrink-0">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded bg-gradient-to-br from-brand-indigo to-brand-violet text-on-primary shadow-sm" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2.5L20.5 7.5V16.5L12 21.5L3.5 16.5V7.5L12 2.5Z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></path>
+              <path d="M12 7L16.5 12L12 17L7.5 12L12 7Z" fill="currentColor"></path>
+              <circle cx="12" cy="12" r="1.5" fill="#151B35"></circle>
+            </svg>
+          </span>
+          <span class="font-headline text-title-md text-primary tracking-tight" data-design-text-token="title-md">INTELLIGENCE AI</span>
+        </a>
+
+        <!-- Right: Nav Links + Auth Actions -->
+        <div class="hidden md:flex items-center gap-gutter-lg">
+          <nav aria-label="Primary navigation" class="flex items-center gap-gutter-lg">
+            <a href="#home" class="font-label text-label-lg text-on-surface hover:text-brand-indigo transition-colors duration-state-change" data-design-text-token="label-lg">Home</a>
+            <a href="#about" class="font-label text-label-lg text-on-surface-muted hover:text-on-surface transition-colors duration-state-change" data-design-text-token="label-lg">About</a>
+          </nav>
+          <div class="flex items-center gap-gutter-sm">
+            <button type="button" id="open-signin-btn" class="px-gutter-md py-2 rounded font-label text-label-lg text-on-surface hover:bg-surface-hover transition-colors duration-state-change">
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Sign In</span>
+            </button>
+            <!-- COMPONENT: button-primary -->
+            <a href="../overview-dashboard/OverviewDashboard.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary font-label text-label-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Get Started</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Mobile Menu Toggle -->
+        <button id="mobile-nav-btn" type="button" aria-label="Open menu" aria-expanded="false" class="md:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-surface-card text-on-surface border border-outline hover:bg-surface-hover transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[20px]">menu</span>
+        </button>
+      </div>
+
+      <!-- Mobile Drawer -->
+      <div id="mobile-nav-drawer" class="hidden md:hidden border-t border-outline bg-surface-card px-gutter-md py-gutter-md flex flex-col gap-2">
+        <a href="#home" class="mobile-nav-link px-3 py-2 rounded font-label text-label-lg text-on-surface hover:bg-surface-hover" data-design-text-token="label-lg">Home</a>
+        <a href="#about" class="mobile-nav-link px-3 py-2 rounded font-label text-label-lg text-on-surface-muted hover:bg-surface-hover" data-design-text-token="label-lg">About</a>
+        <div class="pt-2 mt-1 border-t border-outline flex flex-col gap-2">
+          <button type="button" id="mobile-signin-btn" class="w-full px-3 py-2 rounded border border-outline bg-surface-card font-label text-label-lg text-on-surface text-center">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Sign In</span>
+          </button>
+          <a href="../overview-dashboard/OverviewDashboard.html" class="w-full px-3 py-2.5 rounded bg-primary text-on-primary font-label text-label-lg text-center" data-design-text-token="label-lg">Get Started</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1">
+
+      <!-- Immersive Editorial Hero Section -->
+      <section class="relative overflow-hidden bg-surface-card border-b border-outline">
+        <div class="max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-16 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+          <!-- Left: Editorial Quotation Centerpiece -->
+          <div class="lg:col-span-7 flex flex-col gap-gutter-lg relative z-10">
+            <blockquote class="flex flex-col gap-gutter-md">
+              <h1 class="font-display text-display-md-mobile md:text-display-md text-primary text-balance">
+                <span class="block anim-reveal-1" data-design-text-token="display-md">Intelligence is not just about knowing more.</span>
+                <span class="block anim-reveal-2 mt-1" data-design-text-token="display-md">
+                  It&#39;s about <span class="text-brand-indigo">discovering possibilities</span> that never existed before.
+                </span>
+              </h1>
+            </blockquote>
+
+            <p class="anim-reveal-3 font-body text-body-lg text-on-surface-muted max-w-prose text-pretty" data-design-text-token="body-lg">
+              Discover a smarter way to think, create and work with AI.
+            </p>
+
+            <div class="anim-reveal-4 flex flex-wrap items-center gap-gutter-sm">
+              <!-- COMPONENT: button-secondary -->
+              <a href="#about" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-surface-card text-on-surface border border-outline font-label text-label-lg hover:bg-surface-hover hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Explore Intelligence AI</span>
+              </a>
+              <!-- COMPONENT: button-primary -->
+              <a href="../overview-dashboard/OverviewDashboard.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary font-label text-label-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Get Started</span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Right: 3D Intelligence Sphere Visual -->
+          <div class="lg:col-span-5 relative">
+            <div id="hero-parallax-visual" class="anim-float rounded-xl overflow-hidden border border-outline shadow-md bg-surface">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAT8VUFTjFpDj_LYVgA8uJwsMcfnMiMGMdqs4ZtvfJ79zewBOUqYXWfzBLb_1hXAvgmgrq4VhNV1lNJS7nmw0ynLc4qJRdoObgikipPMPJdhBcbg75uQ8WdhhgJJ8UXAdIdOH6Zt_XNB-3_O8IAbQxj84BDijjR2bwGbTE9q0L1H7-Qcj30o9l8nRBjkjln2YKHPvwKgZqIp1n44nEtss8syvJAKt0KPnothJtOCeTc9Dz5PXNJ5V-HcTM1aV1FGtIH-Fk" alt="Translucent 3D digital intelligence sphere with interconnected indigo and violet light filaments" class="w-full h-72 sm:h-80 lg:h-96 object-cover" data-stitch-original-src="39d7870a11313845===../../images/hero_intelligence_sphere.jpg">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Minimal About Section -->
+      <section id="about" aria-labelledby="about-heading" class="fade-section max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-16 lg:py-24">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+          <div class="lg:col-span-6 order-2 lg:order-1">
+            <div class="rounded-xl overflow-hidden border border-outline shadow-sm bg-surface-card">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrC9xVFIlnKNaao8tdllktCQneptEcJm664U6Z7cyyFZvBES2sZ94uuzJCmOwZOwOlIeS0bXxB4iyhIYPFE_MhZJRGKZgiGX7145g1qmaHcIAzdOsPyU3mPjr20FPiTedCmNXShBNVruyxXICVSkAihLINxHBhdBvo6PgjwRGKGLWI5f3TbTZwo9XcuNjrL2f968FyyOuTb_odue6ysDLwgCttc1hO_pw_U_0nk1JfGtXe0-k3w4giTc3CkSMumrqCA" alt="Minimalist 3D glass geometric prisms and neural nodes in deep navy and violet" class="w-full h-64 sm:h-72 object-cover" data-stitch-original-src="347c767a33e910a9===../../images/about_neural_sculpture.jpg">
+            </div>
+          </div>
+          <div class="lg:col-span-6 order-1 lg:order-2 flex flex-col gap-gutter-md">
+            <span class="font-label text-label-md text-brand-indigo" data-design-text-token="label-md">One Platform. Limitless Intelligence.</span>
+            <h2 id="about-heading" class="font-headline text-headline-lg text-primary text-balance" data-design-text-token="headline-lg">
+              Beyond Ordinary Intelligence.
+            </h2>
+            <p class="font-body text-body-lg text-on-surface-muted max-w-prose text-pretty" data-design-text-token="body-lg">
+              One intelligent workspace bringing conversations, document understanding, summarization and creative thinking together.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compact Visual Feature Showcase (4 Items Only) -->
+      <section aria-label="Core capabilities" class="fade-section bg-surface-card border-y border-outline">
+        <div class="max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-14 lg:py-16">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+            <a href="../overview-dashboard/OverviewDashboard.html" class="group flex flex-col gap-3 p-gutter-md rounded-md hover:bg-surface transition-colors duration-state-change">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[20px]">chat_bubble_outline</span>
+              </span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">AI Conversations</h3>
+              <p class="font-body text-body-md text-on-surface-muted" data-design-text-token="body-md">Context-aware dialogue with clear reasoning.</p>
+            </a>
+
+            <a href="../overview-dashboard/OverviewDashboard.html" class="group flex flex-col gap-3 p-gutter-md rounded-md hover:bg-surface transition-colors duration-state-change">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[20px]">description</span>
+              </span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Document Intelligence</h3>
+              <p class="font-body text-body-md text-on-surface-muted" data-design-text-token="body-md">Source-grounded answers from your files.</p>
+            </a>
+
+            <a href="../overview-dashboard/OverviewDashboard.html" class="group flex flex-col gap-3 p-gutter-md rounded-md hover:bg-surface transition-colors duration-state-change">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[20px]">summarize</span>
+              </span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Smart Summarization</h3>
+              <p class="font-body text-body-md text-on-surface-muted" data-design-text-token="body-md">Concise takeaways from lengthy content.</p>
+            </a>
+
+            <a href="../overview-dashboard/OverviewDashboard.html" class="group flex flex-col gap-3 p-gutter-md rounded-md hover:bg-surface transition-colors duration-state-change">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[20px]">terminal</span>
+              </span>
+              <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Prompt Engineering</h3>
+              <p class="font-body text-body-md text-on-surface-muted" data-design-text-token="body-md">Structured prompts built for reliable output.</p>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Final Call To Action (Dark Navy with Subtle Indigo Glow) -->
+      <section aria-labelledby="cta-heading" class="fade-section bg-primary text-on-primary relative overflow-hidden">
+        <div class="max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-20 lg:py-24 flex flex-col items-center text-center gap-gutter-lg relative z-10">
+          <h2 id="cta-heading" class="font-display text-display-md-mobile md:text-display-md text-on-primary text-balance max-w-2xl" data-design-text-token="display-md">
+            Think Beyond. Create Without Limits.
+          </h2>
+          <a href="../overview-dashboard/OverviewDashboard.html" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded bg-surface-card text-primary font-label text-label-lg hover:bg-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-violet focus-visible:ring-offset-2 transition-colors duration-state-change shadow-md">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Enter Intelligence AI</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Minimal Footer -->
+    <footer class="bg-surface-card border-t border-outline">
+      <div class="max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <a href="#home" class="flex items-center gap-2">
+          <span class="inline-flex items-center justify-center w-7 h-7 rounded bg-gradient-to-br from-brand-indigo to-brand-violet text-on-primary" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2.5L20.5 7.5V16.5L12 21.5L3.5 16.5V7.5L12 2.5Z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></path>
+              <path d="M12 7L16.5 12L12 17L7.5 12L12 7Z" fill="currentColor"></path>
+            </svg>
+          </span>
+          <span class="font-headline text-title-md text-primary" data-design-text-token="title-md">INTELLIGENCE AI</span>
+        </a>
+
+        <nav aria-label="Footer navigation" class="flex flex-wrap items-center gap-gutter-md">
+          <a href="#home" class="font-label text-label-md text-on-surface-muted hover:text-on-surface" data-design-text-token="label-md">Home</a>
+          <a href="#about" class="font-label text-label-md text-on-surface-muted hover:text-on-surface" data-design-text-token="label-md">About</a>
+          <a href="#privacy" class="font-label text-label-md text-on-surface-muted hover:text-on-surface" data-design-text-token="label-md">Privacy Policy</a>
+          <a href="#terms" class="font-label text-label-md text-on-surface-muted hover:text-on-surface" data-design-text-token="label-md">Terms</a>
+        </nav>
+
+        <p class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">
+          © 2026 Intelligence AI.
+        </p>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Sign In Modal (Prototype Preview) -->
+  <div id="signin-modal" class="hidden fixed inset-0 z-50 bg-primary/40 flex items-center justify-center p-gutter-md" role="dialog" aria-modal="true" aria-labelledby="signin-title">
+    <div class="bg-surface-card border border-outline rounded-lg shadow-xl w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-start justify-between gap-gutter-sm">
+        <div class="flex flex-col gap-1">
+          <h2 id="signin-title" class="font-headline text-headline-md text-primary" data-design-text-token="headline-md">Sign in to Intelligence AI</h2>
+          <p class="font-body text-body-md text-on-surface-muted" data-design-text-token="body-md">Prototype preview — no live authentication backend connected.</p>
+        </div>
+        <button id="close-signin-btn" type="button" aria-label="Close sign in dialog" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+
+      <form id="signin-form" class="flex flex-col gap-gutter-md">
+        <!-- COMPONENT: input-field-text -->
+        <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-1.5">
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Work email</span>
+          <input type="email" value="avery.chen@intelligence.ai" class="w-full rounded bg-surface-card border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none">
+        </label>
+
+        <!-- COMPONENT: input-field-text -->
+        <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-1.5">
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Password</span>
+          <input type="password" value="••••••••••••" class="w-full rounded bg-surface-card border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none">
+        </label>
+
+        <a href="../overview-dashboard/OverviewDashboard.html" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary font-label text-label-lg hover:bg-secondary transition-colors duration-state-change">
+          <span class="font-label text-label-lg" data-design-text-token="label-lg">Open Workspace</span>
+        </a>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // Mobile nav drawer
+      const mobileBtn = document.getElementById('mobile-nav-btn');
+      const mobileDrawer = document.getElementById('mobile-nav-drawer');
+      if (mobileBtn && mobileDrawer) {
+        mobileBtn.addEventListener('click', function () {
+          const isHidden = mobileDrawer.classList.contains('hidden');
+          mobileDrawer.classList.toggle('hidden', !isHidden);
+          mobileBtn.setAttribute('aria-expanded', String(isHidden));
+        });
+        document.querySelectorAll('.mobile-nav-link').forEach(function (link) {
+          link.addEventListener('click', function () {
+            mobileDrawer.classList.add('hidden');
+            mobileBtn.setAttribute('aria-expanded', 'false');
+          });
+        });
+      }
+
+      // Sign In Modal
+      const modal = document.getElementById('signin-modal');
+      const openBtn = document.getElementById('open-signin-btn');
+      const mobileOpenBtn = document.getElementById('mobile-signin-btn');
+      const closeBtn = document.getElementById('close-signin-btn');
+
+      function openModal() {
+        if (modal) modal.classList.remove('hidden');
+        if (mobileDrawer) mobileDrawer.classList.add('hidden');
+      }
+      function closeModal() {
+        if (modal) modal.classList.add('hidden');
+      }
+
+      if (openBtn) openBtn.addEventListener('click', openModal);
+      if (mobileOpenBtn) mobileOpenBtn.addEventListener('click', openModal);
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+      if (modal) {
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeModal();
+        });
+      }
+
+      // Smooth fade-in sections on scroll
+      const sections = document.querySelectorAll('.fade-section');
+      if (!prefersReduced && 'IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-visible');
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.12 });
+        sections.forEach(function (sec) { observer.observe(sec); });
+      } else {
+        sections.forEach(function (sec) { sec.classList.add('is-visible'); });
+      }
+
+      // Gentle scroll parallax on hero visual
+      const heroVisual = document.getElementById('hero-parallax-visual');
+      if (!prefersReduced && heroVisual) {
+        let ticking = false;
+        window.addEventListener('scroll', function () {
+          if (!ticking) {
+            window.requestAnimationFrame(function () {
+              const offset = Math.min(window.scrollY * 0.08, 28);
+              heroVisual.style.transform = 'translateY(' + offset + 'px)';
+              ticking = false;
+            });
+            ticking = true;
+          }
+        }, { passive: true });
+      }
+    })();
+  </script>
+
+
+</body></html>

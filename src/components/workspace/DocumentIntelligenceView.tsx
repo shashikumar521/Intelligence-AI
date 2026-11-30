@@ -1,0 +1,616 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  FilePlus2,
+  FileText,
+  Quote,
+  Send,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import type { IntegrationStatus, WorkspaceDocument } from "../../types";
+
+interface DocumentIntelligenceViewProps {
+  documents: WorkspaceDocument[];
+  initialSelectedDocId?: string;
+  pendingQuery?: string | null;
+  integrationStatus: IntegrationStatus | null;
+  onConsumePendingQuery: () => void;
+  onAddDocument: (doc: WorkspaceDocument) => void;
+  onRemoveDocument: (id: string) => void;
+}
+
+interface DocumentAnswer {
+  answer: string;
+  confidence: string;
+  retrievalMethod?: string;
+  citations: Array<{
+    documentName: string;
+    excerpt: string;
+    relevanceNote: string;
+  }>;
+  followUpQuestions?: string[];
+}
+
+export const DocumentIntelligenceView: React.FC<
+  DocumentIntelligenceViewProps
+> = ({
+  documents,
+  initialSelectedDocId,
+  pendingQuery,
+  integrationStatus,
+  onConsumePendingQuery,
+  onAddDocument,
+  onRemoveDocument,
+}) => {
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    initialSelectedDocId
+      ? [initialSelectedDocId]
+      : documents.length > 0
+      ? [documents[0].id]
+      : []
+  );
+  const [question, setQuestion] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [ingesting, setIngesting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [ingestNotice, setIngestNotice] = useState<string | null>(null);
+  const [result, setResult] = useState<DocumentAnswer | null>(null);
+  const [pasteMode, setPasteMode] = useState(false);
+  const [pasteTitle, setPasteTitle] = useState("");
+  const [pasteContent, setPasteContent] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const cloudIngestReady = Boolean(
+    integrationStatus?.cloudflareEmbeddings.configured &&
+      integrationStatus?.database.configured
+  );
+
+  useEffect(() => {
+    if (
+      initialSelectedDocId &&
+      documents.some((d) => d.id === initialSelectedDocId)
+    ) {
+      setSelectedIds([initialSelectedDocId]);
+    }
+  }, [initialSelectedDocId, documents]);
+
+  const toggleDoc = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleAsk = async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    const chosenDocs = documents.filter((d) => selectedIds.includes(d.id));
+    if (chosenDocs.length === 0) {
+      setErrorMsg("Select at least one indexed document to query.");
+      return;
+    }
+
+    setLoading(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch("/api/document/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: trimmed,
+          documents: chosenDocs.map((d) => ({
+            id: d.id,
+            name: d.name,
+            contentText: d.contentText,
+            storedInPgVector: d.storedInPgVector,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to query documents.");
+      }
+      setResult(data as DocumentAnswer);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Unable to analyze documents."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (pendingQuery && documents.length > 0 && !loading) {
+      const q = pendingQuery;
+      setQuestion(q);
+      onConsumePendingQuery();
+      handleAsk(q);
+    }
+  }, [pendingQuery, documents.length]);
+
+  const ingestDocument = async (params: {
+    name: string;
+    sizeLabel: string;
+    mimeType: string;
+    contentText: string;
+    base64Data?: string;
+  }) => {
+    setIngestNotice(null);
+    setErrorMsg(null);
+
+    if (cloudIngestReady) {
+      setIngesting(true);
+      try {
+        const res = await fetch("/api/documents/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Document ingestion failed.");
+        }
+        const newDoc: WorkspaceDocument = {
+          id: data.id,
+          name: params.name,
+          sizeLabel: params.sizeLabel,
+          chunkCount: data.chunkCount,
+          status: "Indexed",
+          uploadedAt: `Today, ${new Date().toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          })}`,
+          mimeType: params.mimeType,
+          blobPathname: data.blobPathname,
+          storedInPgVector: true,
+          previewExcerpt:
+            params.contentText.slice(0, 140).replace(/\s+/g, " ") + "...",
+        };
+        onAddDocument(newDoc);
+        setSelectedIds([newDoc.id]);
+        setIngestNotice(
+          `Indexed ${data.chunkCount} chunks in Neon pgvector (${data.embeddingModel}, ${data.dimensions}d).`
+        );
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Failed to ingest document."
+        );
+      } finally {
+        setIngesting(false);
+      }
+      return;
+    }
+
+    // If cloud persistence/embeddings are not configured, store in active session text context
+    // and inform the user clearly about missing environment variables.
+    const words = params.contentText.trim().split(/\s+/).filter(Boolean).length;
+    const newDoc: WorkspaceDocument = {
+      id: `doc-${Date.now()}`,
+      name: params.name,
+      sizeLabel: params.sizeLabel,
+      chunkCount: Math.max(1, Math.ceil(words / 180)),
+      status: "Indexed",
+      uploadedAt: `Today, ${new Date().toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      })}`,
+      mimeType: params.mimeType,
+      contentText: params.contentText,
+      storedInPgVector: false,
+      previewExcerpt:
+        params.contentText.slice(0, 140).replace(/\s+/g, " ") + "...",
+    };
+    onAddDocument(newDoc);
+    setSelectedIds([newDoc.id]);
+    setIngestNotice(
+      "Loaded into session context. Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, CLOUDFLARE_EMBEDDING_MODEL, and DATABASE_URL on the server for pgvector indexing."
+    );
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    const allowedTextExts = new Set([
+      "txt",
+      "md",
+      "csv",
+      "json",
+      "log",
+      "yaml",
+      "yml",
+      "xml",
+      "html",
+      "ts",
+      "tsx",
+      "js",
+    ]);
+    const isTextMime =
+      file.type.startsWith("text/") ||
+      file.type === "application/json" ||
+      file.type === "application/xml";
+
+    if (!isTextMime && !allowedTextExts.has(ext)) {
+      setErrorMsg(
+        `Unsupported file format (.${ext || "binary"}). Upload UTF-8 text files (.txt, .md, .csv, .json) or use Paste to index document text.`
+      );
+      e.target.value = "";
+      return;
+    }
+
+    const sizeKB = Math.max(1, Math.round(file.size / 1024));
+    const sizeLabel =
+      sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB} KB`;
+
+    const text = await file.text();
+    if (!text.trim()) {
+      setErrorMsg("The selected file is empty.");
+      e.target.value = "";
+      return;
+    }
+
+    await ingestDocument({
+      name: file.name,
+      sizeLabel,
+      mimeType: file.type || "text/plain",
+      contentText: text,
+    });
+    e.target.value = "";
+  };
+
+  const handleAddPasted = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pasteTitle.trim() || !pasteContent.trim()) return;
+    const bytes = new Blob([pasteContent]).size;
+    const sizeLabel = `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+    await ingestDocument({
+      name: pasteTitle.trim(),
+      sizeLabel,
+      mimeType: "text/plain",
+      contentText: pasteContent.trim(),
+    });
+    setPasteTitle("");
+    setPasteContent("");
+    setPasteMode(false);
+  };
+
+  const handleDeleteDoc = async (doc: WorkspaceDocument) => {
+    setErrorMsg(null);
+    if (doc.storedInPgVector) {
+      try {
+        const res = await fetch(`/api/documents/${encodeURIComponent(doc.id)}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || "Failed to delete document from database.");
+        }
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Failed to remove document."
+        );
+        return;
+      }
+    }
+    onRemoveDocument(doc.id);
+    setSelectedIds((prev) => prev.filter((id) => id !== doc.id));
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+      {/* Document Library */}
+      <aside className="lg:col-span-5 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-headline text-title-lg text-primary">
+              Document Library
+            </h2>
+            <p className="font-body text-body-md text-on-surface-muted">
+              DocuMind RAG · Select sources to query.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.md,.csv,.json"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={ingesting}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-primary text-on-primary font-label text-label-md hover:bg-secondary disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4" />
+              <span>{ingesting ? "Indexing..." : "Upload"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPasteMode((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover transition-colors duration-150 whitespace-nowrap"
+            >
+              <FilePlus2 className="w-4 h-4" />
+              <span>Paste</span>
+            </button>
+          </div>
+        </div>
+
+        {ingestNotice && (
+          <div className="p-3 rounded-[10px] bg-primary-container/60 border border-outline text-primary font-body text-body-md flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-brand-indigo shrink-0 mt-0.5" />
+            <span>{ingestNotice}</span>
+          </div>
+        )}
+
+        {pasteMode && (
+          <form
+            onSubmit={handleAddPasted}
+            className="p-gutter-md rounded-md bg-surface border border-outline flex flex-col gap-2.5"
+          >
+            <input
+              type="text"
+              required
+              placeholder="Document title (e.g., Q4_Architecture_Notes.md)"
+              value={pasteTitle}
+              onChange={(e) => setPasteTitle(e.target.value)}
+              className="w-full rounded-[10px] bg-surface-card border border-outline px-3 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+            />
+            <textarea
+              rows={4}
+              required
+              placeholder="Paste document content here..."
+              value={pasteContent}
+              onChange={(e) => setPasteContent(e.target.value)}
+              className="w-full rounded-[10px] bg-surface-card border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPasteMode(false)}
+                className="px-3 py-1.5 rounded-[10px] font-label text-label-md text-on-surface-muted hover:text-on-surface"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={ingesting}
+                className="px-3 py-1.5 rounded-[10px] bg-primary text-on-primary font-label text-label-md hover:bg-secondary disabled:opacity-50"
+              >
+                {ingesting ? "Indexing..." : "Add Document"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="flex flex-col gap-2">
+          {documents.length === 0 ? (
+            <div className="p-gutter-md rounded-md border border-dashed border-outline bg-surface text-center flex flex-col items-center gap-1.5">
+              <FileText className="w-5 h-5 text-on-surface-muted" />
+              <p className="font-title text-title-md text-on-surface">
+                No documents indexed yet
+              </p>
+              <p className="font-body text-body-md text-on-surface-muted">
+                Upload a text file (.txt, .md, .csv, .json) or paste content to
+                index with Cloudflare BGE-M3 and Neon pgvector.
+              </p>
+            </div>
+          ) : (
+            documents.map((doc) => {
+              const checked = selectedIds.includes(doc.id);
+              return (
+                <div
+                  key={doc.id}
+                  className={`rounded-md border p-3 transition-colors duration-150 ${
+                    checked
+                      ? "border-brand-indigo bg-primary-container/40"
+                      : "border-outline bg-surface-card hover:bg-surface-hover/50"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <label className="flex items-start gap-2.5 cursor-pointer min-w-0 flex-1">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleDoc(doc.id)}
+                        className="mt-1 rounded border-outline-strong text-brand-indigo focus:ring-brand-indigo"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-title text-title-md text-on-surface truncate">
+                          {doc.name}
+                        </span>
+                        <span className="font-label text-label-md text-on-surface-muted tabular-nums">
+                          {doc.sizeLabel} · {doc.chunkCount} chunks ·{" "}
+                          <span className="text-success font-medium">
+                            {doc.storedInPgVector ? "pgvector" : doc.status}
+                          </span>
+                        </span>
+                      </div>
+                    </label>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${doc.name}`}
+                      onClick={() => handleDeleteDoc(doc)}
+                      className="p-1 rounded text-on-surface-muted hover:text-error"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="mt-2 pl-6 font-body text-body-md text-on-surface-muted line-clamp-2">
+                    {doc.previewExcerpt}
+                  </p>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Source-Grounded Q&A Panel */}
+      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
+        <div className="flex flex-col gap-1">
+          <h3 className="font-headline text-title-lg text-primary">
+            Source-Grounded Q&amp;A
+          </h3>
+          <p className="font-body text-body-md text-on-surface-muted">
+            Ask a question across {selectedIds.length} selected{" "}
+            {selectedIds.length === 1 ? "document" : "documents"}. Grounded via
+            Cloudflare BGE-M3 + Neon pgvector + Groq.
+          </p>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleAsk(question);
+          }}
+          className="flex flex-col gap-3"
+        >
+          <textarea
+            rows={3}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder="e.g., What are the Week 1–2 onboarding milestones and housing stipend in Internship_Guidelines.pdf?"
+            className="w-full rounded-[10px] bg-surface border border-outline px-3 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const q =
+                    "What are the evaluation milestones and housing stipend?";
+                  setQuestion(q);
+                  handleAsk(q);
+                }}
+                className="font-label text-label-md text-brand-indigo hover:underline"
+              >
+                Sample: Internship evaluation
+              </button>
+              <span className="text-outline-strong">·</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const q =
+                    "What determines Document AI adoption in enterprise interviews?";
+                  setQuestion(q);
+                  handleAsk(q);
+                }}
+                className="font-label text-label-md text-brand-indigo hover:underline"
+              >
+                Sample: Interview findings
+              </button>
+            </div>
+            <button
+              type="submit"
+              disabled={loading || !question.trim()}
+              className="inline-flex items-center gap-2 px-gutter-md py-2 rounded-[10px] bg-primary text-on-primary font-label text-label-lg hover:bg-secondary disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
+            >
+              <span>{loading ? "Retrieving & answering..." : "Ask Document AI"}</span>
+              <Send className="w-4 h-4" />
+            </button>
+          </div>
+        </form>
+
+        {errorMsg && (
+          <div className="px-3 py-2.5 rounded-[10px] bg-error-container text-on-error-container font-body text-body-md">
+            {errorMsg}
+          </div>
+        )}
+
+        {loading && (
+          <div className="flex flex-col gap-3 animate-pulse">
+            <div className="h-4 w-3/4 bg-surface-hover rounded" />
+            <div className="h-4 w-full bg-surface-hover rounded" />
+            <div className="h-4 w-5/6 bg-surface-hover rounded" />
+          </div>
+        )}
+
+        {!loading && result && (
+          <div className="flex flex-col gap-gutter-lg pt-gutter-md border-t border-outline">
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-title text-title-md text-primary">
+                  Grounded Answer
+                </span>
+                <div className="flex items-center gap-3 font-label text-label-md">
+                  {result.retrievalMethod && (
+                    <span className="text-on-surface-muted">
+                      {result.retrievalMethod}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5 text-success">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Confidence: {result.confidence}</span>
+                  </span>
+                </div>
+              </div>
+              <p className="font-body text-body-lg text-on-surface leading-relaxed whitespace-pre-wrap">
+                {result.answer}
+              </p>
+            </div>
+
+            {result.citations && result.citations.length > 0 && (
+              <div className="flex flex-col gap-2.5">
+                <h4 className="font-title text-title-md text-primary">
+                  Verified Source Excerpts
+                </h4>
+                <div className="flex flex-col gap-2.5">
+                  {result.citations.map((cit, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-md border border-outline bg-surface p-3 flex flex-col gap-1.5"
+                    >
+                      <div className="flex items-center gap-2 font-label text-label-md text-brand-indigo">
+                        <FileText className="w-4 h-4 shrink-0" />
+                        <span>{cit.documentName}</span>
+                      </div>
+                      <blockquote className="flex items-start gap-2 font-body text-body-md text-on-surface italic">
+                        <Quote className="w-4 h-4 text-on-surface-muted shrink-0 mt-0.5" />
+                        <span>{cit.excerpt}</span>
+                      </blockquote>
+                      {cit.relevanceNote && (
+                        <p className="font-label text-label-md text-on-surface-muted">
+                          {cit.relevanceNote}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {result.followUpQuestions && result.followUpQuestions.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <span className="font-label text-label-md text-on-surface-muted">
+                  Suggested follow-up questions
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {result.followUpQuestions.map((fq, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        setQuestion(fq);
+                        handleAsk(fq);
+                      }}
+                      className="px-3 py-1.5 rounded-[10px] border border-outline bg-surface hover:bg-surface-hover font-body text-body-md text-on-surface text-left transition-colors duration-150"
+                    >
+                      {fq}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

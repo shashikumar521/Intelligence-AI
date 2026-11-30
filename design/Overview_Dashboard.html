@@ -1,0 +1,642 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Overview — Intelligence AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="0c44ff62d416e376===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#151B35',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#EFEFFF',
+        'on-primary-container': '#151B35',
+        'brand-indigo': '#6257E8',
+        'brand-violet': '#8B5CF6',
+        'secondary': '#5346D8',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F3EEFF',
+        'on-secondary-container': '#120068',
+        'surface': '#F8F9FC',
+        'surface-card': '#FFFFFF',
+        'surface-hover': '#F1F0F8',
+        'surface-subtle': '#EDF0FF',
+        'on-surface': '#171C2F',
+        'on-surface-muted': '#565E72',
+        'outline': '#E7EAF1',
+        'outline-strong': '#BEC6DD',
+        'success': '#16A37B',
+        'success-container': '#BCFFE1',
+        'on-success-container': '#002116',
+        'error': '#DC5252',
+        'error-container': '#FFEDEB',
+        'on-error-container': '#410005',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;family=Wix+Madefor+Display:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased overflow-x-hidden">
+  <div class="min-h-screen flex bg-surface">
+
+    <!-- Mobile Drawer Backdrop -->
+    <div id="mobile-backdrop" class="fixed inset-0 z-30 bg-primary/40 hidden lg:hidden" aria-hidden="true"></div>
+
+    <!-- Persistent Left Sidebar -->
+    <aside id="app-sidebar" class="fixed lg:sticky top-0 left-0 z-40 min-h-screen w-64 bg-surface-card border-r border-outline flex flex-col justify-between transition-transform duration-surface-enter ease-surface-enter -translate-x-full lg:translate-x-0 shrink-0">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <!-- Brand Header -->
+        <div class="flex items-center justify-between gap-gutter-sm px-1 py-1">
+          <a href="../public-homepage/PublicHomepage.html" class="flex items-center gap-2.5 min-w-0" title="Return to Intelligence AI homepage">
+            <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-gradient-to-br from-brand-indigo to-brand-violet text-on-primary shrink-0 shadow-sm" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M12 2.5L20.5 7.5V16.5L12 21.5L3.5 16.5V7.5L12 2.5Z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></path>
+                <path d="M12 7L16.5 12L12 17L7.5 12L12 7Z" fill="currentColor"></path>
+                <circle cx="12" cy="12" r="1.5" fill="#151B35"></circle>
+              </svg>
+            </span>
+            <div class="sidebar-label flex flex-col min-w-0">
+              <span class="font-headline text-title-md text-primary tracking-tight leading-none" data-design-text-token="title-md">INTELLIGENCE AI</span>
+              <span class="font-label text-label-sm text-on-surface-muted truncate mt-0.5" data-design-text-token="label-sm">One Platform. Limitless Intelligence.</span>
+            </div>
+          </a>
+          <button id="desktop-collapse-btn" type="button" aria-label="Collapse sidebar" class="hidden lg:inline-flex items-center justify-center w-7 h-7 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]">dock_to_right</span>
+          </button>
+          <button id="mobile-close-btn" type="button" aria-label="Close navigation" class="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+
+        <!-- Primary Action: New Chat -->
+        <!-- COMPONENT: button-with-icon -->
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" id="new-chat-btn" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary font-label text-label-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+          <span class="sidebar-label font-label text-label-lg" data-design-text-token="label-lg">New Chat</span>
+        </button>
+
+        <!-- Primary Navigation -->
+        <nav aria-label="Workspace navigation" class="flex flex-col gap-1">
+          <a href="#overview" class="nav-link flex items-center gap-3 px-3 py-2 rounded bg-primary-container text-on-primary-container transition-colors duration-state-change" aria-current="page">
+            <span class="material-symbols-outlined text-[20px] text-brand-indigo shrink-0" style="font-variation-settings: &#39;FILL&#39; 1;">dashboard</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">Overview</span>
+          </a>
+          <a href="#ai-chat" class="nav-link flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px] shrink-0">chat_bubble_outline</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">AI Chat</span>
+          </a>
+          <a href="#document-intelligence" class="nav-link flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px] shrink-0">description</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">Document Intelligence</span>
+          </a>
+          <a href="#ai-summarizer" class="nav-link flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px] shrink-0">summarize</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">AI Summarizer</span>
+          </a>
+          <a href="#content-analysis" class="nav-link flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px] shrink-0">analytics</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">Content Analysis</span>
+          </a>
+          <a href="#prompt-studio" class="nav-link flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px] shrink-0">terminal</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">Prompt Studio</span>
+          </a>
+          <a href="#conversation-history" class="nav-link flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px] shrink-0">history</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">Conversation History</span>
+          </a>
+          <a href="#settings" class="nav-link flex items-center gap-3 px-3 py-2 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px] shrink-0">settings</span>
+            <span class="sidebar-label font-label text-label-lg truncate" data-design-text-token="label-lg">Settings</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Sidebar Footer -->
+      <div class="p-gutter-md border-t border-outline flex flex-col gap-2">
+        <div class="flex flex-col gap-1">
+          <a href="../public-homepage/PublicHomepage.html" class="nav-link flex items-center gap-3 px-3 py-1.5 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px] shrink-0">home</span>
+            <span class="sidebar-label font-label text-label-md truncate" data-design-text-token="label-md">Public homepage</span>
+          </a>
+          <a href="#settings" class="nav-link flex items-center gap-3 px-3 py-1.5 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px] shrink-0">manage_accounts</span>
+            <span class="sidebar-label font-label text-label-md truncate" data-design-text-token="label-md">Account settings</span>
+          </a>
+          <a href="#help" class="nav-link flex items-center gap-3 px-3 py-1.5 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px] shrink-0">help_outline</span>
+            <span class="sidebar-label font-label text-label-md truncate" data-design-text-token="label-md">Help and support</span>
+          </a>
+        </div>
+
+        <div class="flex items-center gap-2.5 p-2 rounded bg-surface border border-outline">
+          <div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center font-label text-label-md shrink-0">
+            AC
+          </div>
+          <div class="sidebar-label flex flex-col min-w-0">
+            <span class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">Avery Chen</span>
+            <span class="font-label text-label-md text-on-surface-muted truncate" data-design-text-token="label-md">avery.chen@intelligence.ai</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Top Navigation Bar -->
+      <header class="sticky top-0 z-20 h-16 bg-surface-card border-b border-outline px-gutter-md lg:px-gutter-lg flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="mobile-menu-btn" type="button" aria-label="Open navigation" class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-surface-card text-on-surface border border-outline hover:bg-surface-hover transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">menu</span>
+          </button>
+          <div class="flex items-center gap-2 min-w-0">
+            <nav aria-label="Breadcrumb" class="hidden sm:flex items-center gap-1.5 text-on-surface-muted">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Workspace</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+            </nav>
+            <h1 class="font-headline text-title-lg text-on-surface truncate" data-design-text-token="title-lg">Overview</h1>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm sm:gap-gutter-md">
+          <!-- Global Search -->
+          <div class="hidden md:block w-64 lg:w-80">
+            <!-- COMPONENT: input-field-icon -->
+            <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="relative flex items-center">
+              <span class="sr-only font-label text-label-md" data-design-text-token="label-md">Global search</span>
+              <span class="material-symbols-outlined text-[18px] text-on-surface-muted absolute left-3 pointer-events-none" aria-hidden="true">search</span>
+              <input id="global-search-input" type="search" placeholder="Search chats, documents, prompts..." class="w-full rounded bg-surface border border-outline pl-9 pr-3 py-1.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none transition-colors duration-state-change">
+            </label>
+          </div>
+
+          <!-- Notifications -->
+          <div class="relative">
+            <!-- COMPONENT: button-icon -->
+            <button id="notifications-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Notifications" aria-expanded="false" class="relative inline-flex items-center justify-center w-9 h-9 rounded bg-surface-card text-on-surface-muted border border-outline hover:bg-surface-hover hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[20px]">notifications</span>
+              <!-- COMPONENT: badge-dot -->
+              <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="Unread notifications" class="absolute top-2 right-2 inline-block w-2 h-2 rounded-full bg-brand-indigo"></span>
+            </button>
+
+            <div id="notifications-popover" class="hidden absolute right-0 mt-2 w-80 bg-surface-card border border-outline rounded-md shadow-lg p-gutter-md z-30">
+              <div class="flex items-center justify-between pb-2 mb-2 border-b border-outline">
+                <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Notifications</span>
+                <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Demo</span>
+              </div>
+              <ul class="flex flex-col gap-2.5">
+                <li class="flex items-start gap-2.5">
+                  <span class="material-symbols-outlined text-[18px] text-success mt-0.5">check_circle</span>
+                  <div class="flex flex-col">
+                    <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Internship_Guidelines.pdf indexed</span>
+                    <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">42 chunks ready for RAG Q&amp;A • 14m ago</span>
+                  </div>
+                </li>
+                <li class="flex items-start gap-2.5">
+                  <span class="material-symbols-outlined text-[18px] text-brand-indigo mt-0.5">auto_awesome</span>
+                  <div class="flex flex-col">
+                    <span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Executive summary generated</span>
+                    <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Q3 Product Roadmap Brief • 2h ago</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Profile Menu -->
+          <div class="relative">
+            <button id="profile-menu-btn" type="button" aria-label="User profile menu" aria-expanded="false" class="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-surface-card border border-outline hover:bg-surface-hover transition-colors duration-state-change">
+              <span class="w-7 h-7 rounded-full bg-primary text-on-primary flex items-center justify-center font-label text-label-md">AC</span>
+              <span class="hidden sm:inline font-label text-label-md text-on-surface" data-design-text-token="label-md">Avery Chen</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-muted">expand_more</span>
+            </button>
+
+            <div id="profile-popover" class="hidden absolute right-0 mt-2 w-56 bg-surface-card border border-outline rounded-md shadow-lg p-1.5 z-30">
+              <div class="px-3 py-2 border-b border-outline mb-1">
+                <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Avery Chen</p>
+                <p class="font-label text-label-md text-on-surface-muted truncate" data-design-text-token="label-md">avery.chen@intelligence.ai</p>
+              </div>
+              <a href="#settings" class="flex items-center gap-2.5 px-3 py-2 rounded text-on-surface hover:bg-surface-hover transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[18px] text-on-surface-muted">settings</span>
+                <span class="font-body text-body-md" data-design-text-token="body-md">Workspace settings</span>
+              </a>
+              <a href="#help" class="flex items-center gap-2.5 px-3 py-2 rounded text-on-surface hover:bg-surface-hover transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[18px] text-on-surface-muted">help_outline</span>
+                <span class="font-body text-body-md" data-design-text-token="body-md">Documentation</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Workspace Content -->
+      <main class="flex-1 w-full max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-gutter-lg lg:py-gutter-xl flex flex-col gap-gutter-xl">
+
+        <!-- Welcome & Prominent Prompt Bar -->
+        <section aria-labelledby="welcome-heading" class="flex flex-col gap-gutter-lg">
+          <div class="flex flex-col gap-2">
+            <h2 id="welcome-heading" class="font-display text-display-md-mobile md:text-display-md text-primary text-balance" data-design-text-token="display-md">
+              Welcome to Intelligence AI
+            </h2>
+            <p class="font-body text-body-lg text-on-surface-muted max-w-prose text-pretty" data-design-text-token="body-lg">
+              Your intelligent workspace for conversations, documents and productivity.
+            </p>
+          </div>
+
+          <form id="quick-launch-form" class="bg-surface-card border border-outline rounded-lg p-gutter-md shadow-sm focus-within:border-brand-indigo focus-within:ring-2 focus-within:ring-brand-indigo/15 transition-all duration-state-change">
+            <label for="quick-prompt-input" class="sr-only">Ask anything or start a new task</label>
+            <textarea id="quick-prompt-input" rows="2" placeholder="Ask anything or start a new task..." class="w-full resize-none border-0 bg-transparent p-0 font-body text-body-lg text-on-surface placeholder:text-on-surface-muted focus:ring-0 focus:outline-none"></textarea>
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm mt-gutter-sm border-t border-outline">
+              <div class="flex items-center gap-gutter-sm">
+                <label for="workspace-selector" class="sr-only">Select AI workspace</label>
+                <select id="workspace-selector" class="rounded bg-surface border border-outline px-3 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none">
+                  <option value="AI Chat">AI Chat</option>
+                  <option value="Document Intelligence">Document Intelligence</option>
+                  <option value="AI Summarizer">AI Summarizer</option>
+                  <option value="Content Analysis">Content Analysis</option>
+                  <option value="Prompt Studio">Prompt Studio</option>
+                </select>
+                <button type="button" id="attach-doc-btn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">attach_file</span>
+                  <span class="hidden sm:inline font-label text-label-md" data-design-text-token="label-md">Attach file</span>
+                </button>
+              </div>
+              <!-- COMPONENT: button-with-icon -->
+              <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="submit" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-primary text-on-primary font-label text-label-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change">
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Start task</span>
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Quick Action Cards -->
+        <section aria-labelledby="quick-actions-heading" class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-md">
+            <h3 id="quick-actions-heading" class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Workspaces</h3>
+            <span class="font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Choose a module to begin</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
+            <!-- COMPONENT: card-interactive -->
+            <a href="#ai-chat" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="workspace-card group h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-state-change ease-state-change flex flex-col justify-between gap-gutter-md">
+              <header class="flex items-start justify-between gap-gutter-md">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]">chat_bubble_outline</span>
+                </span>
+                <span class="material-symbols-outlined text-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-state-change">arrow_forward</span>
+              </header>
+              <div class="flex flex-col gap-1">
+                <h4 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">AI Chat</h4>
+                <p class="font-body text-body-md text-on-surface-muted text-pretty" data-design-text-token="body-md">Have intelligent conversations with an AI assistant.</p>
+              </div>
+            </a>
+
+            <!-- COMPONENT: card-interactive -->
+            <a href="#document-intelligence" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="workspace-card group h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-state-change ease-state-change flex flex-col justify-between gap-gutter-md">
+              <header class="flex items-start justify-between gap-gutter-md">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]">description</span>
+                </span>
+                <span class="material-symbols-outlined text-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-state-change">arrow_forward</span>
+              </header>
+              <div class="flex flex-col gap-1">
+                <h4 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Document AI</h4>
+                <p class="font-body text-body-md text-on-surface-muted text-pretty" data-design-text-token="body-md">Upload documents and ask questions using source-grounded AI.</p>
+              </div>
+            </a>
+
+            <!-- COMPONENT: card-interactive -->
+            <a href="#ai-summarizer" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="workspace-card group h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-state-change ease-state-change flex flex-col justify-between gap-gutter-md">
+              <header class="flex items-start justify-between gap-gutter-md">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]">summarize</span>
+                </span>
+                <span class="material-symbols-outlined text-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-state-change">arrow_forward</span>
+              </header>
+              <div class="flex flex-col gap-1">
+                <h4 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">AI Summarizer</h4>
+                <p class="font-body text-body-md text-on-surface-muted text-pretty" data-design-text-token="body-md">Convert lengthy content into clear, concise summaries.</p>
+              </div>
+            </a>
+
+            <!-- COMPONENT: card-interactive -->
+            <a href="#content-analysis" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="workspace-card group h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-state-change ease-state-change flex flex-col justify-between gap-gutter-md">
+              <header class="flex items-start justify-between gap-gutter-md">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[20px]">analytics</span>
+                </span>
+                <span class="material-symbols-outlined text-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-state-change">arrow_forward</span>
+              </header>
+              <div class="flex flex-col gap-1">
+                <h4 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Content Analysis</h4>
+                <p class="font-body text-body-md text-on-surface-muted text-pretty" data-design-text-token="body-md">Extract insights, understand information and analyze text.</p>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        <!-- Recent Activity -->
+        <section aria-labelledby="activity-heading" class="flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <h3 id="activity-heading" class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Recent activity</h3>
+            <div class="flex flex-wrap items-center gap-1 bg-surface-card border border-outline rounded p-1" role="tablist" aria-label="Filter recent activity">
+              <button type="button" role="tab" aria-selected="true" data-filter="all" class="activity-tab px-3 py-1 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change">All</button>
+              <button type="button" role="tab" aria-selected="false" data-filter="conversation" class="activity-tab px-3 py-1 rounded text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change">Conversations</button>
+              <button type="button" role="tab" aria-selected="false" data-filter="document" class="activity-tab px-3 py-1 rounded text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change">Documents</button>
+              <button type="button" role="tab" aria-selected="false" data-filter="summary" class="activity-tab px-3 py-1 rounded text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors duration-state-change">Summaries</button>
+            </div>
+          </div>
+
+          <div class="bg-surface-card border border-outline rounded-md shadow-sm divide-y divide-outline">
+            <div class="activity-row flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md hover:bg-surface-hover/50 transition-colors duration-state-change" data-category="document">
+              <div class="flex items-start sm:items-center gap-3 min-w-0">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary-container text-brand-indigo shrink-0">
+                  <span class="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-md text-on-surface truncate" data-design-text-token="title-md">Internship_Guidelines.pdf</span>
+                  <span class="font-body text-body-md text-on-surface-muted truncate" data-design-text-token="body-md">Document Intelligence • 1.8 MB • 42 vector chunks</span>
+                </div>
+              </div>
+              <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <!-- COMPONENT: badge-status-success -->
+                <span data-component-id="badge-status-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Indexed</span>
+                </span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums" data-design-text-token="label-md">Today, 10:42 AM</span>
+              </div>
+            </div>
+
+            <div class="activity-row flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md hover:bg-surface-hover/50 transition-colors duration-state-change" data-category="conversation">
+              <div class="flex items-start sm:items-center gap-3 min-w-0">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary-container text-brand-indigo shrink-0">
+                  <span class="material-symbols-outlined text-[18px]">chat_bubble_outline</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-md text-on-surface truncate" data-design-text-token="title-md">Groq SSE streaming architecture review</span>
+                  <span class="font-body text-body-md text-on-surface-muted truncate" data-design-text-token="body-md">AI Chat • 14 messages • Includes Express route snippets</span>
+                </div>
+              </div>
+              <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <span class="font-label text-label-md text-on-surface-muted bg-surface px-2.5 py-0.5 rounded-full border border-outline" data-design-text-token="label-md">Conversation</span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums" data-design-text-token="label-md">Today, 9:15 AM</span>
+              </div>
+            </div>
+
+            <div class="activity-row flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md hover:bg-surface-hover/50 transition-colors duration-state-change" data-category="summary">
+              <div class="flex items-start sm:items-center gap-3 min-w-0">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary-container text-brand-indigo shrink-0">
+                  <span class="material-symbols-outlined text-[18px]">summarize</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-md text-on-surface truncate" data-design-text-token="title-md">Q3 Product Roadmap Brief — Executive Summary</span>
+                  <span class="font-body text-body-md text-on-surface-muted truncate" data-design-text-token="body-md">AI Summarizer • Balanced length • 6 key takeaways</span>
+                </div>
+              </div>
+              <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <span class="font-label text-label-md text-on-surface-muted bg-surface px-2.5 py-0.5 rounded-full border border-outline" data-design-text-token="label-md">Summary</span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums" data-design-text-token="label-md">Yesterday, 4:50 PM</span>
+              </div>
+            </div>
+
+            <div class="activity-row flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md hover:bg-surface-hover/50 transition-colors duration-state-change" data-category="document">
+              <div class="flex items-start sm:items-center gap-3 min-w-0">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary-container text-brand-indigo shrink-0">
+                  <span class="material-symbols-outlined text-[18px]">article</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-md text-on-surface truncate" data-design-text-token="title-md">Customer_Interview_Synthesis_Nov.docx</span>
+                  <span class="font-body text-body-md text-on-surface-muted truncate" data-design-text-token="body-md">Document Intelligence • 640 KB • 19 vector chunks</span>
+                </div>
+              </div>
+              <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <span data-component-id="badge-status-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Indexed</span>
+                </span>
+                <span class="font-label text-label-md text-on-surface-muted tabular-nums" data-design-text-token="label-md">Nov 28, 2:10 PM</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-banner" role="status" aria-live="polite" class="hidden fixed bottom-5 right-5 z-50 max-w-sm bg-primary text-on-primary px-4 py-3 rounded-md shadow-lg flex items-center gap-2.5">
+    <span class="material-symbols-outlined text-[18px] text-brand-violet">info</span>
+    <span id="toast-message" class="font-body text-body-md" data-design-text-token="body-md"></span>
+  </div>
+
+  <script>
+    (function () {
+      const sidebar = document.getElementById('app-sidebar');
+      const backdrop = document.getElementById('mobile-backdrop');
+      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+      const mobileCloseBtn = document.getElementById('mobile-close-btn');
+      const collapseBtn = document.getElementById('desktop-collapse-btn');
+      const sidebarLabels = document.querySelectorAll('.sidebar-label');
+
+      const notifBtn = document.getElementById('notifications-btn');
+      const notifPopover = document.getElementById('notifications-popover');
+      const profileBtn = document.getElementById('profile-menu-btn');
+      const profilePopover = document.getElementById('profile-popover');
+
+      const toastBanner = document.getElementById('toast-banner');
+      const toastMessage = document.getElementById('toast-message');
+      let toastTimer = null;
+
+      function showToast(msg) {
+        toastMessage.textContent = msg;
+        toastBanner.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toastBanner.classList.add('hidden');
+        }, 3200);
+      }
+
+      function openMobileDrawer() {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      }
+
+      function closeMobileDrawer() {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+
+      if (mobileMenuBtn) mobileMenuBtn.addEventListener('click', openMobileDrawer);
+      if (mobileCloseBtn) mobileCloseBtn.addEventListener('click', closeMobileDrawer);
+      if (backdrop) backdrop.addEventListener('click', closeMobileDrawer);
+
+      let collapsed = false;
+      if (collapseBtn) {
+        collapseBtn.addEventListener('click', function () {
+          collapsed = !collapsed;
+          sidebar.classList.toggle('w-64', !collapsed);
+          sidebar.classList.toggle('w-[72px]', collapsed);
+          sidebarLabels.forEach(function (el) {
+            el.classList.toggle('lg:hidden', collapsed);
+          });
+          collapseBtn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        });
+      }
+
+      if (notifBtn && notifPopover) {
+        notifBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const isHidden = notifPopover.classList.contains('hidden');
+          notifPopover.classList.toggle('hidden', !isHidden);
+          notifBtn.setAttribute('aria-expanded', String(isHidden));
+          if (profilePopover) profilePopover.classList.add('hidden');
+        });
+      }
+
+      if (profileBtn && profilePopover) {
+        profileBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const isHidden = profilePopover.classList.contains('hidden');
+          profilePopover.classList.toggle('hidden', !isHidden);
+          profileBtn.setAttribute('aria-expanded', String(isHidden));
+          if (notifPopover) notifPopover.classList.add('hidden');
+        });
+      }
+
+      document.addEventListener('click', function () {
+        if (notifPopover) notifPopover.classList.add('hidden');
+        if (profilePopover) profilePopover.classList.add('hidden');
+      });
+
+      const tabs = document.querySelectorAll('.activity-tab');
+      const rows = document.querySelectorAll('.activity-row');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          const filter = tab.getAttribute('data-filter');
+          tabs.forEach(function (t) {
+            const active = t === tab;
+            t.setAttribute('aria-selected', String(active));
+            t.classList.toggle('bg-primary', active);
+            t.classList.toggle('text-on-primary', active);
+            t.classList.toggle('text-on-surface-muted', !active);
+          });
+          rows.forEach(function (row) {
+            const cat = row.getAttribute('data-category');
+            row.classList.toggle('hidden', filter !== 'all' && cat !== filter);
+          });
+        });
+      });
+
+      const quickForm = document.getElementById('quick-launch-form');
+      const quickInput = document.getElementById('quick-prompt-input');
+      const workspaceSelect = document.getElementById('workspace-selector');
+      if (quickForm) {
+        quickForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          const val = quickInput.value.trim();
+          const target = workspaceSelect.value;
+          if (!val) {
+            showToast('Enter a prompt or question to launch ' + target + '.');
+            quickInput.focus();
+            return;
+          }
+          showToast('Prototype ready: routing task to ' + target + '.');
+          quickInput.value = '';
+        });
+      }
+
+      const newChatBtn = document.getElementById('new-chat-btn');
+      if (newChatBtn) {
+        newChatBtn.addEventListener('click', function () {
+          showToast('New conversation ready in AI Chat.');
+        });
+      }
+      const attachBtn = document.getElementById('attach-doc-btn');
+      if (attachBtn) {
+        attachBtn.addEventListener('click', function () {
+          showToast('Supported formats: PDF, DOCX, TXT (Document Intelligence).');
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>
