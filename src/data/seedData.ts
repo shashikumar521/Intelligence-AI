@@ -7,10 +7,11 @@ import type {
   WorkspaceDocument,
 } from "../types";
 
-export const HERO_SPHERE_IMG =
-  "/src/assets/images/hero_intelligence_sphere_1796034906054.jpg";
-export const ABOUT_SCULPTURE_IMG =
-  "/src/assets/images/about_neural_sculpture_1796034906260.jpg";
+import heroDarkSphereImg from "../assets/images/hero_dark_neural_sphere_1796048303338.jpg";
+import aboutNeuralSculptureImg from "../assets/images/about_neural_sculpture_1796034906260.jpg";
+
+export const HERO_SPHERE_IMG = heroDarkSphereImg;
+export const ABOUT_SCULPTURE_IMG = aboutNeuralSculptureImg;
 
 export const DEFAULT_USER: UserProfile = {
   name: "Avery Chen",

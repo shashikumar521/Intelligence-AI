@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MotionConfig } from "motion/react";
 import { CinematicHomepage } from "./components/CinematicHomepage";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { getPathForRoute, parseLocationPath } from "./router";
@@ -105,6 +106,7 @@ export default function App() {
     useState<NotificationItem[]>(SEED_NOTIFICATIONS);
   const [integrationStatus, setIntegrationStatus] =
     useState<IntegrationStatus | null>(null);
+  const [hydrating, setHydrating] = useState(true);
 
   // Sync browser back/forward navigation with URL paths
   useEffect(() => {
@@ -237,7 +239,10 @@ export default function App() {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setHydrating(false);
+      });
 
     return () => {
       cancelled = true;
@@ -344,42 +349,43 @@ export default function App() {
     navigate("workspace", "overview");
   };
 
-  if (route === "home") {
-    return (
-      <CinematicHomepage
-        user={user}
-        onEnterWorkspace={handleEnterWorkspace}
-        onSignIn={handleSignIn}
-      />
-    );
-  }
-
   return (
-    <WorkspaceShell
-      activeSection={section}
-      integrationStatus={integrationStatus}
-      onSelectSection={(nextSec) => navigate("workspace", nextSec)}
-      onReturnHome={() => navigate("home", "overview")}
-      user={user}
-      onUpdateUser={setUser}
-      conversations={conversations}
-      activeConversationId={activeConversationId}
-      onSelectConversation={setActiveConversationId}
-      onNewConversation={handleNewConversation}
-      onDeleteConversation={handleDeleteConversation}
-      onUpdateConversation={handleUpdateConversation}
-      documents={documents}
-      onAddDocument={(doc) => setDocuments((prev) => [doc, ...prev])}
-      onRemoveDocument={(id) =>
-        setDocuments((prev) => prev.filter((d) => d.id !== id))
-      }
-      summaries={summaries}
-      onSaveSummary={(sum) => setSummaries((prev) => [sum, ...prev])}
-      templates={templates}
-      onAddTemplate={(tpl) => setTemplates((prev) => [tpl, ...prev])}
-      notifications={notifications}
-      onAddNotification={(n) => setNotifications((prev) => [n, ...prev])}
-      onResetWorkspace={handleResetWorkspace}
-    />
+    <MotionConfig reducedMotion="user">
+      {route === "home" ? (
+        <CinematicHomepage
+          user={user}
+          onEnterWorkspace={handleEnterWorkspace}
+          onSignIn={handleSignIn}
+        />
+      ) : (
+        <WorkspaceShell
+          activeSection={section}
+          integrationStatus={integrationStatus}
+          hydrating={hydrating}
+          onSelectSection={(nextSec) => navigate("workspace", nextSec)}
+          onReturnHome={() => navigate("home", "overview")}
+          user={user}
+          onUpdateUser={setUser}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onSelectConversation={setActiveConversationId}
+          onNewConversation={handleNewConversation}
+          onDeleteConversation={handleDeleteConversation}
+          onUpdateConversation={handleUpdateConversation}
+          documents={documents}
+          onAddDocument={(doc) => setDocuments((prev) => [doc, ...prev])}
+          onRemoveDocument={(id) =>
+            setDocuments((prev) => prev.filter((d) => d.id !== id))
+          }
+          summaries={summaries}
+          onSaveSummary={(sum) => setSummaries((prev) => [sum, ...prev])}
+          templates={templates}
+          onAddTemplate={(tpl) => setTemplates((prev) => [tpl, ...prev])}
+          notifications={notifications}
+          onAddNotification={(n) => setNotifications((prev) => [n, ...prev])}
+          onResetWorkspace={handleResetWorkspace}
+        />
+      )}
+    </MotionConfig>
   );
 }

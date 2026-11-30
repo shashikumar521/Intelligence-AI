@@ -1,9 +1,51 @@
-import React from "react";
+import React, { useState } from "react";
+import { Check, Copy } from "lucide-react";
 
 interface MarkdownRendererProps {
   content: string;
   className?: string;
 }
+
+const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <div className="my-3 rounded-xl border border-white/10 bg-[#0B1020] text-white overflow-hidden shadow-sm">
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-white/[0.03]">
+        <span className="font-mono text-mono-sm text-soft-lavender">
+          {lang || "code"}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          aria-label="Copy code snippet"
+          className="inline-flex items-center gap-1 font-label text-label-sm text-white/65 hover:text-white transition-colors"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-success" />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="p-3.5 font-mono text-mono-sm leading-relaxed overflow-x-auto">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+};
 
 function renderInline(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
@@ -21,7 +63,7 @@ function renderInline(text: string): React.ReactNode[] {
       parts.push(
         <code
           key={`code-${keyIdx++}`}
-          className="font-mono text-mono-sm bg-surface-subtle text-primary px-1.5 py-0.5 rounded"
+          className="font-mono text-mono-sm bg-surface-subtle text-brand-indigo border border-brand-indigo/15 px-1.5 py-0.5 rounded-[5px]"
         >
           {token.slice(1, -1)}
         </code>
@@ -65,19 +107,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       }
       i++; // skip closing fence
       blocks.push(
-        <div
+        <CodeBlock
           key={`pre-${blocks.length}`}
-          className="my-3 rounded-md border border-outline bg-primary text-on-primary overflow-x-auto"
-        >
-          {lang && (
-            <div className="px-3 py-1.5 border-b border-white/10 font-mono text-mono-sm text-white/70">
-              {lang}
-            </div>
-          )}
-          <pre className="p-3 font-mono text-mono-sm leading-relaxed">
-            <code>{codeLines.join("\n")}</code>
-          </pre>
-        </div>
+          lang={lang}
+          code={codeLines.join("\n")}
+        />
       );
       continue;
     }

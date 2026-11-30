@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Check, Copy, Sparkles } from "lucide-react";
+import { Check, Copy, Sparkles, X } from "lucide-react";
+import { BrandMark } from "../BrandMark";
+import { BrandedLoader } from "../MotionPrimitives";
 import { SAMPLE_SUMMARIZER_TEXT } from "../../data/seedData";
 import type { SummaryRecord } from "../../types";
 
@@ -118,18 +120,33 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
     setTimeout(() => setCopied(false), 1600);
   };
 
+  const reductionPct =
+    activeSummary &&
+    activeSummary.originalWordCount > 0 &&
+    activeSummary.summaryWordCount < activeSummary.originalWordCount
+      ? Math.round(
+          ((activeSummary.originalWordCount - activeSummary.summaryWordCount) /
+            activeSummary.originalWordCount) *
+            100
+        )
+      : null;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
       {/* Input Column */}
-      <section className="lg:col-span-6 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+      <section className="lg:col-span-6 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-headline text-title-lg text-primary">
-              Source Content
-            </h2>
-            <p className="font-body text-body-md text-on-surface-muted">
-              Distill long documents, transcripts, or memos into clear takeaways.
-            </p>
+          <div className="flex items-center gap-2.5">
+            <BrandMark size="sm" />
+            <div>
+              <h2 className="font-headline text-title-lg text-primary">
+                Source Content
+              </h2>
+              <p className="font-body text-body-md text-on-surface-muted">
+                Distill long documents, transcripts, or memos into clear
+                takeaways.
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -145,7 +162,7 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
           value={sourceText}
           onChange={(e) => setSourceText(e.target.value)}
           placeholder="Paste lengthy text, meeting notes, or articles here..."
-          className="w-full rounded-[10px] bg-surface border border-outline px-3 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+          className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
@@ -160,7 +177,7 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
                   e.target.value as "concise" | "balanced" | "comprehensive"
                 )
               }
-              className="rounded-[10px] bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
             >
               <option value="concise">Concise</option>
               <option value="balanced">Balanced</option>
@@ -183,7 +200,7 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
                     | "outline"
                 )
               }
-              className="rounded-[10px] bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
             >
               <option value="executive">Executive Brief</option>
               <option value="bullets">Bullet Takeaways</option>
@@ -194,8 +211,16 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
         </div>
 
         {errorMsg && (
-          <div className="px-3 py-2 rounded-[10px] bg-error-container text-on-error-container font-body text-body-md">
-            {errorMsg}
+          <div className="px-3.5 py-2 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => setErrorMsg(null)}
+              className="p-0.5 rounded hover:bg-black/5"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -209,7 +234,7 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
             type="button"
             disabled={loading}
             onClick={() => runSummarize(sourceText)}
-            className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-[10px] bg-primary text-on-primary font-label text-label-lg hover:bg-secondary disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
           >
             <Sparkles className="w-4 h-4" />
             <span>{loading ? "Summarizing..." : "Generate Summary"}</span>
@@ -219,14 +244,9 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
 
       {/* Output Column */}
       <section className="lg:col-span-6 flex flex-col gap-gutter-md">
-        <div className="bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+        <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
           {loading ? (
-            <div className="flex flex-col gap-3 animate-pulse py-4">
-              <div className="h-5 w-2/3 bg-surface-hover rounded" />
-              <div className="h-4 w-full bg-surface-hover rounded" />
-              <div className="h-4 w-5/6 bg-surface-hover rounded" />
-              <div className="h-4 w-4/5 bg-surface-hover rounded" />
-            </div>
+            <BrandedLoader label="Synthesizing summary & key takeaways..." />
           ) : activeSummary ? (
             <>
               <div className="flex items-start justify-between gap-3">
@@ -236,14 +256,15 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
                   </h3>
                   <span className="font-label text-label-md text-on-surface-muted tabular-nums">
                     {activeSummary.originalWordCount} words →{" "}
-                    {activeSummary.summaryWordCount} words ·{" "}
+                    {activeSummary.summaryWordCount} words
+                    {reductionPct !== null ? ` (${reductionPct}% shorter)` : ""} ·{" "}
                     {activeSummary.lengthMode} · {activeSummary.createdAt}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleCopySummary}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border border-outline font-label text-label-md text-on-surface-muted hover:text-primary hover:bg-surface-hover shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline font-label text-label-md text-on-surface-muted hover:text-primary hover:bg-surface-hover shrink-0"
                 >
                   {copied ? (
                     <>
@@ -259,9 +280,11 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
                 </button>
               </div>
 
-              <p className="font-body text-body-lg text-on-surface leading-relaxed">
-                {activeSummary.executiveSummary}
-              </p>
+              <div className="rounded-xl bg-surface border border-outline p-4">
+                <p className="font-body text-body-lg text-on-surface leading-relaxed">
+                  {activeSummary.executiveSummary}
+                </p>
+              </div>
 
               {activeSummary.keyTakeaways.length > 0 && (
                 <div className="flex flex-col gap-2 pt-3 border-t border-outline">
@@ -298,7 +321,7 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
 
         {/* Recent Summaries Switcher */}
         {summaries.length > 1 && (
-          <div className="bg-surface-card border border-outline rounded-md shadow-sm p-gutter-md flex flex-col gap-2">
+          <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md flex flex-col gap-2">
             <span className="font-title text-title-md text-primary">
               Saved Summaries
             </span>
@@ -308,9 +331,9 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setActiveSummary(item)}
-                  className={`w-full text-left py-2 px-2 rounded transition-colors ${
+                  className={`w-full text-left py-2.5 px-3 rounded-xl transition-colors ${
                     activeSummary?.id === item.id
-                      ? "bg-primary-container text-primary"
+                      ? "bg-primary-container/70 text-primary"
                       : "hover:bg-surface-hover text-on-surface"
                   }`}
                 >

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { BrandMark } from "../BrandMark";
 import type {
   IntegrationStatus,
   ThinkingDepth,
@@ -29,9 +30,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     user.defaultThinking
   );
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMsg("Enter a valid work email address.");
+      setSavedMsg(null);
+      return;
+    }
+    setErrorMsg(null);
     const trimmedName = name.trim() || "Avery Chen";
     const parts = trimmedName.split(/\s+/);
     const initials =
@@ -41,7 +50,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     onUpdateUser({
       name: trimmedName,
-      email: email.trim() || user.email,
+      email: trimmedEmail,
       initials,
       defaultModule,
       defaultThinking,
@@ -84,15 +93,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     <div className="max-w-3xl flex flex-col gap-gutter-lg">
       <form
         onSubmit={handleSave}
-        className="bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-md"
+        className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md"
       >
-        <div className="flex flex-col gap-1">
-          <h2 className="font-headline text-title-lg text-primary">
-            Account &amp; Workspace Settings
-          </h2>
-          <p className="font-body text-body-md text-on-surface-muted">
-            Customize your profile display and default workspace preferences.
-          </p>
+        <div className="flex items-center gap-3">
+          <BrandMark size="md" />
+          <div className="flex flex-col gap-1">
+            <h2 className="font-headline text-title-lg text-primary">
+              Account &amp; Workspace Settings
+            </h2>
+            <p className="font-body text-body-md text-on-surface-muted">
+              Customize your profile display and default workspace preferences.
+            </p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
@@ -104,7 +116,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="rounded-[10px] bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
             />
           </label>
 
@@ -116,7 +128,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="rounded-[10px] bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
             />
           </label>
         </div>
@@ -131,7 +143,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) =>
                 setDefaultThinking(e.target.value as ThinkingDepth)
               }
-              className="rounded-[10px] bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
             >
               <option value="LOW">Low (Fast responses)</option>
               <option value="MEDIUM">Medium (Balanced)</option>
@@ -148,7 +160,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) =>
                 setDefaultModule(e.target.value as WorkspaceSection)
               }
-              className="rounded-[10px] bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
             >
               <option value="overview">Overview</option>
               <option value="ai-chat">AI Chat</option>
@@ -161,12 +173,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-outline">
-          <span className="font-label text-label-md text-success">
-            {savedMsg || ""}
+          <span
+            className={`font-label text-label-md ${
+              errorMsg ? "text-error" : "text-success"
+            }`}
+          >
+            {errorMsg || savedMsg || ""}
           </span>
           <button
             type="submit"
-            className="px-gutter-md py-2 rounded-[10px] bg-primary text-on-primary font-label text-label-lg hover:bg-secondary transition-colors duration-150"
+            className="px-gutter-md py-2 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 transition-all duration-150"
           >
             Save Preferences
           </button>
@@ -174,7 +190,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </form>
 
       {/* Read-only Backend Environment Configuration Overview */}
-      <section className="bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+      <section className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex flex-col gap-1">
           <h3 className="font-headline text-title-lg text-primary">
             Backend Architecture &amp; Integrations
@@ -185,11 +201,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
 
-        <div className="divide-y divide-outline border border-outline rounded-md">
+        <div className="divide-y divide-outline border border-outline rounded-xl overflow-hidden">
           {integrationRows.map((row) => (
             <div
               key={row.name}
-              className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
             >
               <div className="flex flex-col">
                 <span className="font-title text-title-md text-on-surface">
@@ -219,7 +235,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      <div className="bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+      <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
         <div className="flex flex-col gap-1">
           <h3 className="font-title text-title-md text-primary">
             Reset Demo Workspace Data
@@ -232,7 +248,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <button
           type="button"
           onClick={onResetWorkspace}
-          className="px-gutter-md py-2 rounded-[10px] border border-outline bg-surface-card font-label text-label-md text-error hover:bg-error-container transition-colors duration-150 whitespace-nowrap shrink-0"
+          className="px-gutter-md py-2 rounded-xl border border-outline bg-surface-card font-label text-label-md text-error hover:bg-error-container transition-colors duration-150 whitespace-nowrap shrink-0"
         >
           Reset Workspace
         </button>

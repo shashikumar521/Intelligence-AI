@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { BarChart3 } from "lucide-react";
+import { BarChart3, Check, Copy, X } from "lucide-react";
+import { BrandMark } from "../BrandMark";
+import { BrandedLoader } from "../MotionPrimitives";
 import type { AnalysisRecord } from "../../types";
 
 interface ContentAnalysisViewProps {
@@ -12,6 +14,20 @@ const SAMPLE_ANALYSIS_TEXT = `Customer Advisory Board Transcript Excerpt — Ent
 
 "Our engineering team adopted Intelligence AI six weeks ago. The SSE streaming chat feels remarkably responsive, and our analysts love that Document Intelligence shows exact excerpts from policy PDFs before we cite them in compliance reviews. However, onboarding new department leads takes longer than expected because prompt templates aren't shared across workspaces yet. If you add variable-driven prompt presets and folder-level document permissions in Q4, we plan to expand from 40 seats to all 320 operations staff."`;
 
+function getSentimentDotClass(label: string): string {
+  const normalized = label.toLowerCase();
+  if (normalized.includes("positive") || normalized.includes("constructive")) {
+    return "bg-emerald-500";
+  }
+  if (normalized.includes("critical")) {
+    return "bg-rose-500";
+  }
+  if (normalized.includes("mixed")) {
+    return "bg-amber-500";
+  }
+  return "bg-slate-400";
+}
+
 export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
   pendingText,
   onConsumePendingText,
@@ -22,6 +38,7 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisRecord | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const runAnalysis = async (inputText: string) => {
     const trimmed = inputText.trim();
@@ -78,18 +95,43 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
     }
   }, [pendingText]);
 
+  const handleCopyReport = () => {
+    if (!result) return;
+    const lines = [
+      `Analysis Report (${result.sentimentLabel} · ${result.readingAudience})`,
+      "",
+      result.overview,
+      result.sentimentRationale ? `\nSentiment Rationale: ${result.sentimentRationale}` : "",
+      "",
+      "Key Themes:",
+      ...result.themes.map((t) => `- ${t.name}: ${t.evidence}`),
+      "",
+      "Entities:",
+      ...result.entities.map((e) => `- ${e.name} (${e.category})`),
+      "",
+      "Recommendations:",
+      ...result.recommendations.map((r) => `- ${r}`),
+    ];
+    navigator.clipboard?.writeText(lines.join("\n"));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
       {/* Input Column */}
-      <section className="lg:col-span-5 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+      <section className="lg:col-span-5 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-headline text-title-lg text-primary">
-              Content Input
-            </h2>
-            <p className="font-body text-body-md text-on-surface-muted">
-              Extract themes, entities, sentiment, and strategic signals.
-            </p>
+          <div className="flex items-center gap-2.5">
+            <BrandMark size="sm" />
+            <div>
+              <h2 className="font-headline text-title-lg text-primary">
+                Content Input
+              </h2>
+              <p className="font-body text-body-md text-on-surface-muted">
+                Extract themes, entities, sentiment, and strategic signals.
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -105,7 +147,7 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Paste customer feedback, research transcripts, articles, or reports..."
-          className="w-full rounded-[10px] bg-surface border border-outline px-3 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+          className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
         />
 
         <label className="flex flex-col gap-1">
@@ -115,7 +157,7 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
           <select
             value={focus}
             onChange={(e) => setFocus(e.target.value)}
-            className="rounded-[10px] bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
+            className="rounded-xl bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
           >
             <option value="Comprehensive Insights">Comprehensive Insights</option>
             <option value="Sentiment & Tone">Sentiment &amp; Tone</option>
@@ -127,17 +169,28 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
         </label>
 
         {errorMsg && (
-          <div className="px-3 py-2 rounded-[10px] bg-error-container text-on-error-container font-body text-body-md">
-            {errorMsg}
+          <div className="px-3.5 py-2 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => setErrorMsg(null)}
+              className="p-0.5 rounded hover:bg-black/5"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
-        <div className="flex justify-end pt-2 border-t border-outline">
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline">
+          <span className="font-label text-label-md text-on-surface-muted tabular-nums">
+            {text.trim() ? `${text.trim().split(/\s+/).length} words` : "0 words"}
+          </span>
           <button
             type="button"
             disabled={loading}
             onClick={() => runAnalysis(text)}
-            className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-[10px] bg-primary text-on-primary font-label text-label-lg hover:bg-secondary disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
           >
             <BarChart3 className="w-4 h-4" />
             <span>{loading ? "Analyzing..." : "Analyze Content"}</span>
@@ -146,16 +199,12 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
       </section>
 
       {/* Structured Output Column */}
-      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
+      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
         {loading ? (
-          <div className="flex flex-col gap-3 animate-pulse py-6">
-            <div className="h-5 w-1/2 bg-surface-hover rounded" />
-            <div className="h-4 w-full bg-surface-hover rounded" />
-            <div className="h-4 w-5/6 bg-surface-hover rounded" />
-          </div>
+          <BrandedLoader label="Extracting themes, entities, and sentiment..." />
         ) : !result ? (
-          <div className="py-12 text-center flex flex-col items-center gap-2">
-            <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-primary-container text-brand-indigo">
+          <div className="py-10 text-center flex flex-col items-center gap-3">
+            <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-primary-container text-brand-indigo">
               <BarChart3 className="w-5 h-5" />
             </span>
             <h3 className="font-headline text-title-lg text-primary">
@@ -163,24 +212,70 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
             </h3>
             <p className="font-body text-body-md text-on-surface-muted max-w-md">
               Paste text or load the sample transcript on the left to extract
-              themes, named entities, sentiment signals, and recommendations.
+              sentiment posture, recurring themes, named entities, and
+              recommended next actions.
             </p>
           </div>
         ) : (
           <>
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-headline text-headline-md text-primary">
                   Analysis Report
                 </h3>
-                <span className="font-label text-label-md text-on-surface-muted">
-                  Sentiment:{" "}
-                  <strong className="text-primary">
-                    {result.sentimentLabel}
-                  </strong>{" "}
-                  · Audience: {result.readingAudience}
-                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyReport}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline font-label text-label-md text-on-surface-muted hover:text-primary hover:bg-surface-hover shrink-0"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-4 h-4 text-success" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      <span>Copy Report</span>
+                    </>
+                  )}
+                </button>
               </div>
+
+              {/* Structured Signal Summary Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-xl bg-surface border border-outline px-3.5 py-2.5 flex flex-col gap-0.5">
+                  <span className="font-label text-label-sm text-on-surface-muted">
+                    Sentiment Posture
+                  </span>
+                  <span className="inline-flex items-center gap-2 font-title text-title-md text-primary">
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full ${getSentimentDotClass(
+                        result.sentimentLabel
+                      )}`}
+                    />
+                    <span>{result.sentimentLabel}</span>
+                  </span>
+                </div>
+                <div className="rounded-xl bg-surface border border-outline px-3.5 py-2.5 flex flex-col gap-0.5">
+                  <span className="font-label text-label-sm text-on-surface-muted">
+                    Target Audience
+                  </span>
+                  <span className="font-title text-title-md text-primary truncate">
+                    {result.readingAudience}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-surface border border-outline px-3.5 py-2.5 flex flex-col gap-0.5">
+                  <span className="font-label text-label-sm text-on-surface-muted">
+                    Extracted Signals
+                  </span>
+                  <span className="font-title text-title-md text-primary tabular-nums">
+                    {result.themes.length} themes · {result.entities.length} entities
+                  </span>
+                </div>
+              </div>
+
               <p className="font-body text-body-lg text-on-surface leading-relaxed">
                 {result.overview}
               </p>
@@ -196,9 +291,9 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
                 <h4 className="font-title text-title-md text-primary">
                   Key Themes
                 </h4>
-                <div className="divide-y divide-outline border border-outline rounded-md">
+                <div className="divide-y divide-outline border border-outline rounded-xl overflow-hidden">
                   {result.themes.map((theme, idx) => (
-                    <div key={idx} className="p-3 flex flex-col gap-1">
+                    <div key={idx} className="p-3.5 flex flex-col gap-1">
                       <span className="font-title text-title-md text-on-surface">
                         {theme.name}
                       </span>
@@ -216,11 +311,11 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
                 <h4 className="font-title text-title-md text-primary">
                   Extracted Entities
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {result.entities.map((ent, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded bg-surface border border-outline"
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-surface border border-outline"
                     >
                       <span className="font-title text-body-md text-on-surface">
                         {ent.name}

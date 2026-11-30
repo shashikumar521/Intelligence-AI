@@ -106,7 +106,7 @@ async function startServer() {
     res.json(getIntegrationStatus());
   });
 
-  // 1. Nexora AI — Conversation Persistence & Streaming Chat via Groq API
+  // 1. Intelligence AI — Conversation Persistence & Streaming Chat via Groq API
   app.get("/api/conversations", async (_req: Request, res: Response) => {
     if (!isDatabaseConfigured()) {
       res.status(503).json({
@@ -268,7 +268,7 @@ async function startServer() {
     }
   });
 
-  // 2. DocuMind — List & Ingest Documents (Cloudflare Embeddings + Neon pgvector + optional Private Vercel Blob)
+  // 2. Intelligence AI — List & Ingest Documents (Cloudflare Embeddings + Neon pgvector + optional Private Blob)
   app.get("/api/documents", async (_req: Request, res: Response) => {
     if (!isDatabaseConfigured()) {
       res.status(503).json({
@@ -400,7 +400,7 @@ async function startServer() {
     }
   });
 
-  // 3. DocuMind — Source-Grounded RAG Q&A (Cloudflare Embeddings + Neon pgvector + Groq LLM)
+  // 3. Intelligence AI — Source-Grounded RAG Q&A (Cloudflare Embeddings + Neon pgvector + Groq LLM)
   app.post("/api/document/ask", async (req: Request, res: Response) => {
     const { question, documents } = req.body as {
       question?: string;
@@ -477,7 +477,7 @@ async function startServer() {
         messages: [
           {
             role: "system",
-            content: `You are DocuMind, a source-grounded Document Intelligence analyst. Answer strictly using the provided document excerpts. Never fabricate information. Return strictly valid JSON matching this schema:
+            content: `You are Intelligence AI, a source-grounded Document Intelligence analyst. Answer strictly using the provided document excerpts. Never fabricate information. Return strictly valid JSON matching this schema:
 {
   "answer": "string",
   "confidence": "High | Medium | Partial | Not Found",
@@ -508,7 +508,7 @@ async function startServer() {
     }
   });
 
-  // 4. Briefly AI — Summarizer via Groq API
+  // 4. Intelligence AI — Summarizer via Groq API
   app.post("/api/summarize", async (req: Request, res: Response) => {
     const { text, length, format, title } = req.body as {
       text?: string;
@@ -531,7 +531,7 @@ async function startServer() {
         messages: [
           {
             role: "system",
-            content: `You are Briefly AI, an executive summarization engine. Produce faithful, crisp summaries. Return strictly valid JSON matching this schema:
+            content: `You are Intelligence AI, an executive summarization engine. Produce faithful, crisp summaries. Return strictly valid JSON matching this schema:
 {
   "title": "string",
   "executiveSummary": "string",
@@ -574,7 +574,7 @@ async function startServer() {
     }
   });
 
-  // 5. Briefly AI — Content Analysis via Groq API
+  // 5. Intelligence AI — Content Analysis via Groq API
   app.post("/api/analyze", async (req: Request, res: Response) => {
     const { text, focus } = req.body as {
       text?: string;

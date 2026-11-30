@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { motion } from "motion/react";
 import {
   ArrowRight,
   BarChart3,
@@ -10,9 +11,13 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { BrandMark } from "../BrandMark";
+import { BrandedLoader, EASE_CINEMATIC } from "../MotionPrimitives";
 import type { WorkspaceActivityItem, WorkspaceSection } from "../../types";
 
 interface OverviewViewProps {
+  userName?: string;
+  hydrating?: boolean;
   activities: WorkspaceActivityItem[];
   onNavigate: (section: WorkspaceSection, targetId?: string) => void;
   onQuickLaunch: (
@@ -31,6 +36,8 @@ const MODULE_OPTIONS: Array<{ label: string; value: WorkspaceSection }> = [
 ];
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
+  userName,
+  hydrating = false,
   activities,
   onNavigate,
   onQuickLaunch,
@@ -45,6 +52,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [validationHint, setValidationHint] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const firstName = userName?.trim().split(/\s+/)[0];
 
   const filteredActivities =
     activeFilter === "all"
@@ -113,26 +122,41 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     e.target.value = "";
   };
 
+  const formatFileSize = (bytes: number) => {
+    const kb = Math.max(1, Math.round(bytes / 1024));
+    return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+  };
+
   return (
     <div className="flex flex-col gap-gutter-xl">
       {/* Welcome & Prominent Prompt Bar */}
       <section aria-labelledby="welcome-heading" className="flex flex-col gap-gutter-lg">
-        <div className="flex flex-col gap-2">
-          <h2
-            id="welcome-heading"
-            className="font-display text-display-md-mobile md:text-display-md text-primary text-balance"
-          >
-            Welcome to Intelligence AI
-          </h2>
-          <p className="font-body text-body-lg text-on-surface-muted max-w-prose text-pretty">
-            Your intelligent workspace for conversations, documents and
-            productivity.
-          </p>
-        </div>
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: EASE_CINEMATIC }}
+          className="flex items-start sm:items-center gap-3.5"
+        >
+          <BrandMark size="lg" />
+          <div className="flex flex-col gap-1">
+            <h2
+              id="welcome-heading"
+              className="font-display text-display-md-mobile md:text-display-md text-primary text-balance"
+            >
+              {firstName
+                ? `Welcome back, ${firstName}`
+                : "Welcome to Intelligence AI"}
+            </h2>
+            <p className="font-body text-body-lg text-on-surface-muted max-w-prose text-pretty">
+              Your intelligent workspace for conversations, documents and
+              productivity.
+            </p>
+          </div>
+        </motion.div>
 
         <form
           onSubmit={handleSubmit}
-          className="bg-surface-card border border-outline rounded-lg p-gutter-md shadow-sm focus-within:border-brand-indigo focus-within:ring-2 focus-within:ring-brand-indigo/15 transition-all duration-150"
+          className="bg-surface-card border border-outline rounded-2xl p-gutter-md shadow-sm focus-within:border-brand-indigo focus-within:ring-4 focus-within:ring-brand-indigo/10 transition-all duration-150"
         >
           <label htmlFor="quick-prompt-input" className="sr-only">
             Ask anything or start a new task
@@ -152,13 +176,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               }
             }}
             placeholder="Ask anything or start a new task..."
-            className="w-full resize-none border-0 bg-transparent p-0 font-body text-body-lg text-on-surface placeholder:text-on-surface-muted focus:ring-0 focus:outline-none"
+            className="w-full resize-none border-0 bg-transparent p-1 font-body text-body-lg text-on-surface placeholder:text-on-surface-muted focus:ring-0 focus:outline-none"
           />
 
           {attachedFile && (
-            <div className="mt-2 inline-flex items-center gap-2 px-2.5 py-1 rounded bg-primary-container text-primary font-label text-label-md">
+            <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-primary-container text-primary font-label text-label-md border border-brand-indigo/20">
               <FileText className="w-3.5 h-3.5 text-brand-indigo shrink-0" />
               <span className="truncate max-w-xs">{attachedFile.name}</span>
+              <span className="text-on-surface-muted tabular-nums">
+                · {formatFileSize(attachedFile.size)}
+              </span>
               <button
                 type="button"
                 aria-label="Remove attached file"
@@ -187,7 +214,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 onChange={(e) =>
                   setSelectedModule(e.target.value as WorkspaceSection)
                 }
-                className="rounded-[10px] bg-surface border border-outline px-3 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none"
+                className="rounded-xl bg-surface border border-outline px-3 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none"
               >
                 {MODULE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -207,7 +234,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 type="button"
                 disabled={launching}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] text-on-surface-muted hover:bg-surface-hover hover:text-on-surface disabled:opacity-50 transition-colors duration-150 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-on-surface-muted hover:bg-surface-hover hover:text-on-surface disabled:opacity-50 transition-colors duration-150 whitespace-nowrap shrink-0"
               >
                 <Paperclip className="w-4 h-4" aria-hidden="true" />
                 <span className="hidden sm:inline font-label text-label-md">
@@ -216,14 +243,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </button>
             </div>
 
-            <button
-              type="submit"
-              disabled={launching}
-              className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-[10px] bg-primary text-on-primary font-label text-label-lg hover:bg-secondary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo focus-visible:ring-offset-2 transition-colors duration-150 whitespace-nowrap shrink-0"
-            >
-              <span>{launching ? "Indexing..." : "Start task"}</span>
-              <Send className="w-4 h-4" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-3">
+              <span className="hidden md:inline font-label text-label-sm text-on-surface-muted">
+                Enter to launch
+              </span>
+              <button
+                type="submit"
+                disabled={launching}
+                className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg shadow-sm hover:brightness-105 active:scale-[0.98] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo focus-visible:ring-offset-2 transition-all duration-150 whitespace-nowrap shrink-0"
+              >
+                <span>{launching ? "Indexing..." : "Start task"}</span>
+                <Send className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </form>
       </section>
@@ -233,7 +265,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <div className="flex items-center justify-between gap-gutter-md">
           <h3
             id="quick-actions-heading"
-            className="font-headline text-title-lg text-on-surface"
+            className="font-headline text-title-lg text-primary"
           >
             Workspaces
           </h3>
@@ -243,89 +275,64 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
-          <button
-            type="button"
-            onClick={() => onNavigate("ai-chat")}
-            className="group text-left h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-150 flex flex-col justify-between gap-gutter-md"
-          >
-            <div className="flex items-start justify-between gap-gutter-md w-full">
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-[10px] bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-150">
-                <MessageSquare className="w-5 h-5" />
-              </span>
-              <ArrowRight className="w-[18px] h-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-150" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <h4 className="font-title text-title-md text-on-surface">
-                AI Chat
-              </h4>
-              <p className="font-body text-body-md text-on-surface-muted text-pretty">
-                Have intelligent conversations with an AI assistant.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate("document-intelligence")}
-            className="group text-left h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-150 flex flex-col justify-between gap-gutter-md"
-          >
-            <div className="flex items-start justify-between gap-gutter-md w-full">
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-[10px] bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-150">
-                <FileText className="w-5 h-5" />
-              </span>
-              <ArrowRight className="w-[18px] h-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-150" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <h4 className="font-title text-title-md text-on-surface">
-                Document AI
-              </h4>
-              <p className="font-body text-body-md text-on-surface-muted text-pretty">
-                Upload documents and ask questions using source-grounded AI.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate("ai-summarizer")}
-            className="group text-left h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-150 flex flex-col justify-between gap-gutter-md"
-          >
-            <div className="flex items-start justify-between gap-gutter-md w-full">
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-[10px] bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-150">
-                <Sparkles className="w-5 h-5" />
-              </span>
-              <ArrowRight className="w-[18px] h-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-150" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <h4 className="font-title text-title-md text-on-surface">
-                AI Summarizer
-              </h4>
-              <p className="font-body text-body-md text-on-surface-muted text-pretty">
-                Convert lengthy content into clear, concise summaries.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate("content-analysis")}
-            className="group text-left h-full bg-surface-card border border-outline rounded-md p-gutter-lg shadow-sm hover:border-brand-indigo hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-150 flex flex-col justify-between gap-gutter-md"
-          >
-            <div className="flex items-start justify-between gap-gutter-md w-full">
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-[10px] bg-primary-container text-brand-indigo group-hover:bg-secondary group-hover:text-on-secondary transition-colors duration-150">
-                <BarChart3 className="w-5 h-5" />
-              </span>
-              <ArrowRight className="w-[18px] h-[18px] text-on-surface-muted group-hover:text-brand-indigo transition-colors duration-150" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <h4 className="font-title text-title-md text-on-surface">
-                Content Analysis
-              </h4>
-              <p className="font-body text-body-md text-on-surface-muted text-pretty">
-                Extract insights, understand information and analyze text.
-              </p>
-            </div>
-          </button>
+          {[
+            {
+              section: "ai-chat" as WorkspaceSection,
+              title: "AI Chat",
+              desc: "Have intelligent conversations with an AI assistant.",
+              icon: MessageSquare,
+            },
+            {
+              section: "document-intelligence" as WorkspaceSection,
+              title: "Document AI",
+              desc: "Upload documents and ask questions using source-grounded AI.",
+              icon: FileText,
+            },
+            {
+              section: "ai-summarizer" as WorkspaceSection,
+              title: "AI Summarizer",
+              desc: "Convert lengthy content into clear, concise summaries.",
+              icon: Sparkles,
+            },
+            {
+              section: "content-analysis" as WorkspaceSection,
+              title: "Content Analysis",
+              desc: "Extract insights, understand information and analyze text.",
+              icon: BarChart3,
+            },
+          ].map((card, idx) => {
+            const Icon = card.icon;
+            return (
+              <motion.button
+                key={card.section}
+                type="button"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.35,
+                  delay: 0.05 * idx,
+                  ease: EASE_CINEMATIC,
+                }}
+                onClick={() => onNavigate(card.section)}
+                className="group text-left h-full bg-surface-card border border-outline rounded-xl p-gutter-lg shadow-sm hover:-translate-y-1 hover:border-brand-indigo/60 hover:shadow-[0_14px_30px_-10px_rgba(121,91,255,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-200 flex flex-col justify-between gap-gutter-md"
+              >
+                <div className="flex items-start justify-between gap-gutter-md w-full">
+                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-primary-container text-brand-indigo group-hover:bg-gradient-to-br group-hover:from-[#795BFF] group-hover:to-[#4D8DFF] group-hover:text-white group-hover:scale-105 transition-all duration-200">
+                    <Icon className="w-5 h-5" />
+                  </span>
+                  <ArrowRight className="w-[18px] h-[18px] text-on-surface-muted group-hover:text-brand-indigo group-hover:translate-x-1 transition-all duration-200" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <h4 className="font-title text-title-md text-primary">
+                    {card.title}
+                  </h4>
+                  <p className="font-body text-body-md text-on-surface-muted text-pretty">
+                    {card.desc}
+                  </p>
+                </div>
+              </motion.button>
+            );
+          })}
         </div>
       </section>
 
@@ -334,12 +341,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
           <h3
             id="activity-heading"
-            className="font-headline text-title-lg text-on-surface"
+            className="font-headline text-title-lg text-primary"
           >
             Recent activity
           </h3>
           <div
-            className="flex flex-wrap items-center gap-1 bg-surface-card border border-outline rounded-[10px] p-1"
+            className="flex flex-wrap items-center gap-1 bg-surface-card border border-outline rounded-xl p-1"
             role="tablist"
             aria-label="Filter recent activity"
           >
@@ -359,9 +366,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveFilter(tab.id)}
-                  className={`px-3 py-1 rounded-[6px] font-label text-label-md transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                  className={`px-3 py-1 rounded-lg font-label text-label-md transition-colors duration-150 whitespace-nowrap shrink-0 ${
                     active
-                      ? "bg-primary text-on-primary"
+                      ? "bg-[#0B1020] text-white"
                       : "text-on-surface-muted hover:text-on-surface"
                   }`}
                 >
@@ -372,10 +379,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-surface-card border border-outline rounded-md shadow-sm divide-y divide-outline">
-          {filteredActivities.length === 0 ? (
+        <div className="bg-surface-card border border-outline rounded-xl shadow-sm divide-y divide-outline overflow-hidden">
+          {hydrating && filteredActivities.length === 0 ? (
+            <div className="p-gutter-lg flex justify-center">
+              <BrandedLoader compact label="Loading workspace activity..." />
+            </div>
+          ) : filteredActivities.length === 0 ? (
             <div className="p-gutter-lg text-center font-body text-body-md text-on-surface-muted">
-              No items in this category yet.
+              No saved items in this category yet.
             </div>
           ) : (
             filteredActivities.map((item) => (
@@ -383,10 +394,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.targetSection, item.targetId)}
-                className="w-full text-left flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md hover:bg-surface-hover/50 transition-colors duration-150"
+                className="w-full text-left flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm p-gutter-md hover:bg-surface-hover/55 transition-colors duration-150 group"
               >
                 <div className="flex items-start sm:items-center gap-3 min-w-0">
-                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] bg-primary-container text-brand-indigo shrink-0">
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0 group-hover:scale-105 transition-transform">
                     {item.category === "document" ? (
                       <FileText className="w-[18px] h-[18px]" />
                     ) : item.category === "conversation" ? (

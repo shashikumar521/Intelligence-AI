@@ -1,13 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Check,
+  ChevronDown,
   Copy,
-  MessageSquare,
+  FileText,
+  Paperclip,
   Plus,
   Send,
   SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
+import { BrandMark } from "../BrandMark";
+import { BrandedLoader, EASE_CINEMATIC } from "../MotionPrimitives";
 import { MarkdownRenderer } from "../MarkdownRenderer";
 import type { ChatMessage, Conversation, ThinkingDepth } from "../../types";
 
@@ -47,13 +53,20 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   const [thinkingLevel, setThinkingLevel] =
     useState<ThinkingDepth>(defaultThinking);
   const [systemPromptOpen, setSystemPromptOpen] = useState(false);
+  const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [systemInstruction, setSystemInstruction] = useState(
     activeConv?.systemInstruction || ""
   );
+  const [attachedDoc, setAttachedDoc] = useState<{
+    name: string;
+    sizeLabel: string;
+    content: string;
+  } | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSystemInstruction(activeConv?.systemInstruction || "");
@@ -64,12 +77,67 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeConv?.messages.length, streaming]);
 
+  const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    const allowedTextExts = new Set([
+      "txt",
+      "md",
+      "csv",
+      "json",
+      "log",
+      "yaml",
+      "yml",
+      "xml",
+      "html",
+    ]);
+    const isTextMime =
+      file.type.startsWith("text/") ||
+      file.type === "application/json" ||
+      file.type === "application/xml";
+
+    if (!isTextMime && !allowedTextExts.has(ext)) {
+      setErrorMsg(
+        `Unsupported attachment (.${ext || "binary"}). Attach UTF-8 text files (.txt, .md, .csv, .json).`
+      );
+      e.target.value = "";
+      return;
+    }
+
+    const content = await file.text();
+    if (!content.trim()) {
+      setErrorMsg("The selected file is empty.");
+      e.target.value = "";
+      return;
+    }
+
+    const kb = Math.max(1, Math.round(file.size / 1024));
+    setAttachedDoc({
+      name: file.name,
+      sizeLabel: kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`,
+      content: content.slice(0, 24000),
+    });
+    setErrorMsg(null);
+    e.target.value = "";
+  };
+
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim();
-    if (!trimmed || streaming || !activeConv) return;
+    if ((!trimmed && !attachedDoc) || streaming || !activeConv) return;
 
     setErrorMsg(null);
     setInput("");
+    const currentAttachment = attachedDoc;
+    setAttachedDoc(null);
+
+    const displayPrompt = currentAttachment
+      ? `${trimmed || "Analyze the attached file."}\n\n[Attached: ${currentAttachment.name} (${currentAttachment.sizeLabel})]`
+      : trimmed;
+
+    const apiPrompt = currentAttachment
+      ? `${trimmed || "Analyze the attached file."}\n\n---\nAttached File (${currentAttachment.name}):\n${currentAttachment.content}`
+      : trimmed;
 
     const nowLabel = new Date().toLocaleTimeString([], {
       hour: "numeric",
@@ -79,7 +147,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     const userMessage: ChatMessage = {
       id: `msg-${Date.now()}-u`,
       role: "user",
-      text: trimmed,
+      text: displayPrompt,
       timestamp: nowLabel,
     };
 
@@ -91,9 +159,10 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       timestamp: nowLabel,
     };
 
+    const titleSeed = trimmed || currentAttachment?.name || "New Conversation";
     const nextTitle =
       activeConv.messages.length === 0
-        ? trimmed.slice(0, 52) + (trimmed.length > 52 ? "..." : "")
+        ? titleSeed.slice(0, 52) + (titleSeed.length > 52 ? "..." : "")
         : activeConv.title;
 
     const updatedWithUser: Conversation = {
@@ -108,11 +177,18 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     setStreaming(true);
 
     try {
-      const historyPayload = [...activeConv.messages, userMessage].map((m) => ({
-        id: m.id,
-        role: m.role,
-        text: m.text,
-      }));
+      const historyPayload = [
+        ...activeConv.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          text: m.text,
+        })),
+        {
+          id: userMessage.id,
+          role: userMessage.role,
+          text: apiPrompt,
+        },
+      ];
 
       const response = await fetch("/api/chat/stream", {
         method: "POST",
@@ -206,39 +282,66 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     setTimeout(() => setCopiedId(null), 1600);
   };
 
+  const lastMessageId =
+    activeConv?.messages[activeConv.messages.length - 1]?.id;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-      {/* Left Thread List */}
-      <aside className="lg:col-span-4 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-md flex flex-col gap-gutter-md">
+      {/* Left Thread List (Collapsible on Mobile) */}
+      <aside className="lg:col-span-4 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md flex flex-col gap-gutter-md">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-headline text-title-lg text-primary">
-            Conversations
-          </h2>
           <button
             type="button"
-            onClick={onNewConversation}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-primary text-on-primary font-label text-label-md hover:bg-secondary transition-colors duration-150 whitespace-nowrap"
+            onClick={() => setMobileThreadsOpen((o) => !o)}
+            className="lg:pointer-events-none flex items-center gap-2 text-left min-w-0"
+          >
+            <h2 className="font-headline text-title-lg text-primary">
+              Conversations
+            </h2>
+            <span className="font-label text-label-sm text-on-surface-muted tabular-nums">
+              ({conversations.length})
+            </span>
+            <ChevronDown
+              className={`lg:hidden w-4 h-4 text-on-surface-muted transition-transform ${
+                mobileThreadsOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onNewConversation();
+              setMobileThreadsOpen(false);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 transition-all duration-150 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>New</span>
           </button>
         </div>
 
-        <div className="flex flex-col gap-1 max-h-[520px] overflow-y-auto">
+        <div
+          className={`${
+            mobileThreadsOpen ? "flex" : "hidden lg:flex"
+          } flex-col gap-1.5 max-h-[520px] overflow-y-auto`}
+        >
           {conversations.map((conv) => {
             const isSelected = conv.id === activeConv?.id;
             return (
               <div
                 key={conv.id}
-                className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-[10px] transition-colors duration-150 ${
+                className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-all duration-150 ${
                   isSelected
-                    ? "bg-primary-container text-primary"
-                    : "hover:bg-surface-hover text-on-surface"
+                    ? "bg-primary-container/70 border-brand-indigo/35 text-primary"
+                    : "border-transparent hover:bg-surface-hover text-on-surface"
                 }`}
               >
                 <button
                   type="button"
-                  onClick={() => onSelectConversation(conv.id)}
+                  onClick={() => {
+                    onSelectConversation(conv.id);
+                    setMobileThreadsOpen(false);
+                  }}
                   className="flex-1 min-w-0 text-left flex flex-col gap-0.5"
                 >
                   <span className="font-title text-title-md truncate">
@@ -253,7 +356,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                     type="button"
                     aria-label={`Delete ${conv.title}`}
                     onClick={() => onDeleteConversation(conv.id)}
-                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-on-surface-muted hover:text-error transition-opacity"
+                    className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg text-on-surface-muted hover:text-error transition-opacity"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -265,21 +368,24 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       </aside>
 
       {/* Main Chat Pane */}
-      <section className="lg:col-span-8 bg-surface-card border border-outline rounded-md shadow-sm flex flex-col min-h-[600px] max-h-[75vh]">
+      <section className="lg:col-span-8 bg-surface-card border border-outline rounded-xl shadow-sm flex flex-col min-h-[560px] lg:min-h-[600px] max-h-[76vh] overflow-hidden">
         {/* Chat Header */}
-        <header className="px-gutter-lg py-gutter-md border-b border-outline flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col min-w-0">
-            <h3 className="font-headline text-title-lg text-primary truncate">
-              {activeConv?.title || "New Conversation"}
-            </h3>
-            <span className="font-label text-label-md text-on-surface-muted">
-              Streaming dialogue · Reasoning depth:{" "}
-              {thinkingLevel === "LOW"
-                ? "Fast"
-                : thinkingLevel === "MEDIUM"
-                ? "Balanced"
-                : "Deep"}
-            </span>
+        <header className="px-gutter-lg py-gutter-md border-b border-outline flex flex-wrap items-center justify-between gap-3 bg-white/80">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandMark size="sm" />
+            <div className="flex flex-col min-w-0">
+              <h3 className="font-headline text-title-lg text-primary truncate">
+                {activeConv?.title || "New Conversation"}
+              </h3>
+              <span className="font-label text-label-md text-on-surface-muted">
+                Streaming dialogue · Reasoning depth:{" "}
+                {thinkingLevel === "LOW"
+                  ? "Fast"
+                  : thinkingLevel === "MEDIUM"
+                  ? "Balanced"
+                  : "Deep"}
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -290,7 +396,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               id="chat-thinking-select"
               value={thinkingLevel}
               onChange={(e) => setThinkingLevel(e.target.value as ThinkingDepth)}
-              className="rounded-[10px] bg-surface border border-outline px-2.5 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-2.5 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
             >
               <option value="LOW">Fast Reasoning</option>
               <option value="MEDIUM">Balanced Reasoning</option>
@@ -300,7 +406,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             <button
               type="button"
               onClick={() => setSystemPromptOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border font-label text-label-md transition-colors duration-150 whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-label text-label-md transition-colors duration-150 whitespace-nowrap ${
                 systemPromptOpen
                   ? "bg-primary-container border-brand-indigo text-primary"
                   : "bg-surface-card border-outline text-on-surface-muted hover:text-on-surface"
@@ -312,35 +418,44 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
           </div>
         </header>
 
-        {systemPromptOpen && (
-          <div className="px-gutter-lg py-gutter-md bg-surface border-b border-outline flex flex-col gap-2">
-            <label className="font-label text-label-md text-on-surface">
-              Custom System Instruction (optional)
-            </label>
-            <textarea
-              rows={2}
-              value={systemInstruction}
-              onChange={(e) => setSystemInstruction(e.target.value)}
-              placeholder="e.g., Act as a staff backend architect. Keep answers concise with TypeScript examples."
-              className="w-full rounded-[10px] bg-surface-card border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
-            />
-          </div>
-        )}
+        <AnimatePresence>
+          {systemPromptOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.18 }}
+              className="overflow-hidden border-b border-outline bg-surface"
+            >
+              <div className="px-gutter-lg py-gutter-md flex flex-col gap-2">
+                <label className="font-label text-label-md text-on-surface">
+                  Custom System Instruction (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={systemInstruction}
+                  onChange={(e) => setSystemInstruction(e.target.value)}
+                  placeholder="e.g., Act as a staff backend architect. Keep answers concise with TypeScript examples."
+                  className="w-full rounded-xl bg-surface-card border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Messages Stream */}
         <div className="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-md">
           {activeConv?.messages.length === 0 ? (
             <div className="my-auto flex flex-col items-center text-center gap-gutter-md py-8">
-              <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary-container text-brand-indigo">
-                <MessageSquare className="w-6 h-6" />
-              </span>
+              <BrandMark size="lg" />
               <div className="max-w-md flex flex-col gap-1">
                 <h4 className="font-headline text-headline-md text-primary">
                   Start a conversation
                 </h4>
                 <p className="font-body text-body-md text-on-surface-muted">
-                  Ask complex technical questions, brainstorm product ideas, or
-                  draft structured memos with real-time streaming.
+                  Ask complex technical questions, attach text files for instant
+                  context, or brainstorm structured memos with real-time
+                  streaming.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2 max-w-xl mt-2">
@@ -349,7 +464,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                     key={starter}
                     type="button"
                     onClick={() => sendMessage(starter)}
-                    className="px-3 py-2 rounded-[10px] border border-outline bg-surface hover:bg-surface-hover hover:border-outline-strong font-body text-body-md text-on-surface text-left transition-colors duration-150"
+                    className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150"
                   >
                     {starter}
                   </button>
@@ -357,69 +472,91 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               </div>
             </div>
           ) : (
-            activeConv?.messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex flex-col gap-1.5 ${
-                  msg.role === "user" ? "items-end" : "items-start"
-                }`}
-              >
-                <div
-                  className={`max-w-[88%] rounded-md px-gutter-md py-3 ${
-                    msg.role === "user"
-                      ? "bg-primary text-on-primary"
-                      : "bg-surface border border-outline text-on-surface"
+            activeConv?.messages.map((msg) => {
+              const isActiveStreamingMsg =
+                streaming && msg.role === "model" && msg.id === lastMessageId;
+
+              return (
+                <motion.div
+                  key={msg.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, ease: EASE_CINEMATIC }}
+                  className={`flex flex-col gap-1.5 ${
+                    msg.role === "user" ? "items-end" : "items-start"
                   }`}
                 >
-                  {msg.role === "user" ? (
-                    <p className="font-body text-body-md whitespace-pre-wrap leading-relaxed">
-                      {msg.text}
-                    </p>
-                  ) : msg.text ? (
-                    <MarkdownRenderer content={msg.text} />
-                  ) : (
-                    <span className="font-body text-body-md text-on-surface-muted">
-                      Thinking...
-                    </span>
-                  )}
-                </div>
+                  <div
+                    className={`max-w-[90%] sm:max-w-[85%] rounded-2xl px-gutter-md py-3 ${
+                      msg.role === "user"
+                        ? "bg-[#0B1020] text-white rounded-br-sm shadow-sm"
+                        : "bg-surface border border-outline text-on-surface rounded-bl-sm"
+                    }`}
+                  >
+                    {msg.role === "user" ? (
+                      <p className="font-body text-body-md whitespace-pre-wrap leading-relaxed">
+                        {msg.text}
+                      </p>
+                    ) : msg.text ? (
+                      <div className="flex flex-col gap-2">
+                        <MarkdownRenderer content={msg.text} />
+                        {isActiveStreamingMsg && (
+                          <div className="flex items-center gap-2 pt-1 text-brand-indigo font-label text-label-sm">
+                            <span className="inline-block w-1.5 h-3.5 rounded-xs bg-electric-violet animate-pulse" />
+                            <span>Streaming response...</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <BrandedLoader compact label="Thinking..." />
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-2 px-1">
-                  <span className="font-label text-label-sm text-on-surface-muted tabular-nums">
-                    {msg.role === "user" ? "You" : "Intelligence AI"} ·{" "}
-                    {msg.timestamp}
-                  </span>
-                  {msg.role === "model" && msg.text && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(msg.id, msg.text)}
-                      aria-label="Copy response"
-                      className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-muted hover:text-primary"
-                    >
-                      {copiedId === msg.id ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-success" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))
+                  <div className="flex items-center gap-2 px-1">
+                    <span className="font-label text-label-sm text-on-surface-muted tabular-nums">
+                      {msg.role === "user" ? "You" : "Intelligence AI"} ·{" "}
+                      {msg.timestamp}
+                    </span>
+                    {msg.role === "model" && msg.text && !isActiveStreamingMsg && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(msg.id, msg.text)}
+                        aria-label="Copy response"
+                        className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-muted hover:text-primary"
+                      >
+                        {copiedId === msg.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-success" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              );
+            })
           )}
           <div ref={messagesEndRef} />
         </div>
 
         {/* Error Display */}
         {errorMsg && (
-          <div className="mx-gutter-lg mb-2 px-3 py-2 rounded-[10px] bg-error-container text-on-error-container font-body text-body-md">
-            {errorMsg}
+          <div className="mx-gutter-lg mb-2 px-3.5 py-2 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => setErrorMsg(null)}
+              className="p-0.5 rounded hover:bg-black/5"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -429,30 +566,69 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             e.preventDefault();
             sendMessage(input);
           }}
-          className="p-gutter-md border-t border-outline flex items-end gap-gutter-sm"
+          className="p-gutter-md border-t border-outline bg-surface/50 flex flex-col gap-2"
         >
-          <textarea
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                sendMessage(input);
-              }
-            }}
-            placeholder="Message Intelligence AI..."
-            disabled={streaming}
-            className="flex-1 resize-none rounded-[10px] bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={streaming || !input.trim()}
-            className="inline-flex items-center justify-center gap-1.5 px-gutter-md py-2.5 rounded-[10px] bg-primary text-on-primary font-label text-label-lg hover:bg-secondary disabled:opacity-50 transition-colors duration-150 whitespace-nowrap shrink-0"
-          >
-            <span>{streaming ? "Streaming..." : "Send"}</span>
-            <Send className="w-4 h-4" />
-          </button>
+          {attachedDoc && (
+            <div className="inline-flex items-center gap-2 self-start px-3 py-1.5 rounded-xl bg-primary-container border border-brand-indigo/20 text-primary font-label text-label-md">
+              <FileText className="w-3.5 h-3.5 text-brand-indigo shrink-0" />
+              <span className="truncate max-w-xs">{attachedDoc.name}</span>
+              <span className="text-on-surface-muted tabular-nums">
+                · {attachedDoc.sizeLabel}
+              </span>
+              <button
+                type="button"
+                aria-label="Remove attachment"
+                onClick={() => setAttachedDoc(null)}
+                className="text-on-surface-muted hover:text-on-surface"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-end gap-gutter-sm">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.md,.csv,.json"
+              onChange={handleAttachFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={streaming}
+              title="Attach text context (.txt, .md, .csv, .json)"
+              aria-label="Attach context file"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-outline bg-surface-card text-on-surface-muted hover:bg-surface-hover hover:text-on-surface disabled:opacity-50 transition-colors shrink-0"
+            >
+              <Paperclip className="w-4 h-4" />
+            </button>
+
+            <textarea
+              rows={2}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  sendMessage(input);
+                }
+              }}
+              placeholder="Message Intelligence AI..."
+              disabled={streaming}
+              className="flex-1 resize-none rounded-xl bg-surface-card border border-outline px-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
+            />
+
+            <button
+              type="submit"
+              disabled={streaming || (!input.trim() && !attachedDoc)}
+              className="inline-flex items-center justify-center gap-1.5 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
+            >
+              <span>{streaming ? "Streaming..." : "Send"}</span>
+              <Send className="w-4 h-4" />
+            </button>
+          </div>
         </form>
       </section>
     </div>

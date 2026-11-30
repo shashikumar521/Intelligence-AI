@@ -1,14 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   FilePlus2,
   FileText,
   Quote,
   Send,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
+import { BrandMark } from "../BrandMark";
+import { BrandedLoader } from "../MotionPrimitives";
 import type { IntegrationStatus, WorkspaceDocument } from "../../types";
 
 interface DocumentIntelligenceViewProps {
@@ -54,12 +59,16 @@ export const DocumentIntelligenceView: React.FC<
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [ingesting, setIngesting] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ingestNotice, setIngestNotice] = useState<string | null>(null);
   const [result, setResult] = useState<DocumentAnswer | null>(null);
   const [pasteMode, setPasteMode] = useState(false);
   const [pasteTitle, setPasteTitle] = useState("");
   const [pasteContent, setPasteContent] = useState("");
+  const [copiedCitationIdx, setCopiedCitationIdx] = useState<number | null>(
+    null
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const cloudIngestReady = Boolean(
@@ -184,8 +193,6 @@ export const DocumentIntelligenceView: React.FC<
       return;
     }
 
-    // If cloud persistence/embeddings are not configured, store in active session text context
-    // and inform the user clearly about missing environment variables.
     const words = params.contentText.trim().split(/\s+/).filter(Boolean).length;
     const newDoc: WorkspaceDocument = {
       id: `doc-${Date.now()}`,
@@ -210,10 +217,7 @@ export const DocumentIntelligenceView: React.FC<
     );
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const processSelectedFile = async (file: File) => {
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
     const allowedTextExts = new Set([
       "txt",
@@ -238,7 +242,6 @@ export const DocumentIntelligenceView: React.FC<
       setErrorMsg(
         `Unsupported file format (.${ext || "binary"}). Upload UTF-8 text files (.txt, .md, .csv, .json) or use Paste to index document text.`
       );
-      e.target.value = "";
       return;
     }
 
@@ -249,7 +252,6 @@ export const DocumentIntelligenceView: React.FC<
     const text = await file.text();
     if (!text.trim()) {
       setErrorMsg("The selected file is empty.");
-      e.target.value = "";
       return;
     }
 
@@ -259,7 +261,23 @@ export const DocumentIntelligenceView: React.FC<
       mimeType: file.type || "text/plain",
       contentText: text,
     });
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processSelectedFile(file);
     e.target.value = "";
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    if (ingesting) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processSelectedFile(file);
+    }
   };
 
   const handleAddPasted = async (e: React.FormEvent) => {
@@ -304,15 +322,18 @@ export const DocumentIntelligenceView: React.FC<
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
       {/* Document Library */}
-      <aside className="lg:col-span-5 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+      <aside className="lg:col-span-5 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-headline text-title-lg text-primary">
-              Document Library
-            </h2>
-            <p className="font-body text-body-md text-on-surface-muted">
-              DocuMind RAG · Select sources to query.
-            </p>
+          <div className="flex items-center gap-2.5">
+            <BrandMark size="sm" />
+            <div>
+              <h2 className="font-headline text-title-lg text-primary">
+                Document Library
+              </h2>
+              <p className="font-body text-body-md text-on-surface-muted">
+                Select sources to query with RAG.
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <input
@@ -326,7 +347,7 @@ export const DocumentIntelligenceView: React.FC<
               type="button"
               disabled={ingesting}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-primary text-on-primary font-label text-label-md hover:bg-secondary disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
             >
               <Upload className="w-4 h-4" />
               <span>{ingesting ? "Indexing..." : "Upload"}</span>
@@ -334,7 +355,7 @@ export const DocumentIntelligenceView: React.FC<
             <button
               type="button"
               onClick={() => setPasteMode((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover transition-colors duration-150 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover transition-colors duration-150 whitespace-nowrap"
             >
               <FilePlus2 className="w-4 h-4" />
               <span>Paste</span>
@@ -342,17 +363,66 @@ export const DocumentIntelligenceView: React.FC<
           </div>
         </div>
 
+        {/* Drag and Drop Zone */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={handleDrop}
+          onClick={() => !ingesting && fileInputRef.current?.click()}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && !ingesting) {
+              e.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
+          className={`rounded-xl border border-dashed p-3.5 text-center cursor-pointer transition-all duration-150 ${
+            dragActive
+              ? "border-brand-indigo bg-primary-container/60 scale-[1.01]"
+              : "border-outline-strong bg-surface hover:border-brand-indigo/60 hover:bg-surface-hover/50"
+          }`}
+        >
+          {ingesting ? (
+            <div className="flex justify-center">
+              <BrandedLoader compact label="Chunking & embedding via BGE-M3..." />
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-2.5">
+              <Upload className="w-4 h-4 text-brand-indigo shrink-0" />
+              <span className="font-body text-body-md text-on-surface-muted">
+                Drop{" "}
+                <strong className="text-primary">.txt, .md, .csv, .json</strong>{" "}
+                here or click to browse
+              </span>
+            </div>
+          )}
+        </div>
+
         {ingestNotice && (
-          <div className="p-3 rounded-[10px] bg-primary-container/60 border border-outline text-primary font-body text-body-md flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-brand-indigo shrink-0 mt-0.5" />
-            <span>{ingestNotice}</span>
+          <div className="p-3 rounded-xl bg-primary-container/60 border border-brand-indigo/20 text-primary font-body text-body-md flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-brand-indigo shrink-0 mt-0.5" />
+              <span>{ingestNotice}</span>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss notice"
+              onClick={() => setIngestNotice(null)}
+              className="text-on-surface-muted hover:text-primary shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
         {pasteMode && (
           <form
             onSubmit={handleAddPasted}
-            className="p-gutter-md rounded-md bg-surface border border-outline flex flex-col gap-2.5"
+            className="p-gutter-md rounded-xl bg-surface border border-outline flex flex-col gap-2.5"
           >
             <input
               type="text"
@@ -360,7 +430,7 @@ export const DocumentIntelligenceView: React.FC<
               placeholder="Document title (e.g., Q4_Architecture_Notes.md)"
               value={pasteTitle}
               onChange={(e) => setPasteTitle(e.target.value)}
-              className="w-full rounded-[10px] bg-surface-card border border-outline px-3 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="w-full rounded-xl bg-surface-card border border-outline px-3 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
             />
             <textarea
               rows={4}
@@ -368,20 +438,20 @@ export const DocumentIntelligenceView: React.FC<
               placeholder="Paste document content here..."
               value={pasteContent}
               onChange={(e) => setPasteContent(e.target.value)}
-              className="w-full rounded-[10px] bg-surface-card border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="w-full rounded-xl bg-surface-card border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setPasteMode(false)}
-                className="px-3 py-1.5 rounded-[10px] font-label text-label-md text-on-surface-muted hover:text-on-surface"
+                className="px-3 py-1.5 rounded-xl font-label text-label-md text-on-surface-muted hover:text-on-surface"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={ingesting}
-                className="px-3 py-1.5 rounded-[10px] bg-primary text-on-primary font-label text-label-md hover:bg-secondary disabled:opacity-50"
+                className="px-3 py-1.5 rounded-xl bg-primary text-on-primary font-label text-label-md hover:bg-navy disabled:opacity-50"
               >
                 {ingesting ? "Indexing..." : "Add Document"}
               </button>
@@ -391,7 +461,7 @@ export const DocumentIntelligenceView: React.FC<
 
         <div className="flex flex-col gap-2">
           {documents.length === 0 ? (
-            <div className="p-gutter-md rounded-md border border-dashed border-outline bg-surface text-center flex flex-col items-center gap-1.5">
+            <div className="p-gutter-md rounded-xl border border-dashed border-outline bg-surface text-center flex flex-col items-center gap-1.5">
               <FileText className="w-5 h-5 text-on-surface-muted" />
               <p className="font-title text-title-md text-on-surface">
                 No documents indexed yet
@@ -407,9 +477,9 @@ export const DocumentIntelligenceView: React.FC<
               return (
                 <div
                   key={doc.id}
-                  className={`rounded-md border p-3 transition-colors duration-150 ${
+                  className={`rounded-xl border p-3 transition-all duration-150 ${
                     checked
-                      ? "border-brand-indigo bg-primary-container/40"
+                      ? "border-brand-indigo bg-primary-container/50"
                       : "border-outline bg-surface-card hover:bg-surface-hover/50"
                   }`}
                 >
@@ -425,10 +495,18 @@ export const DocumentIntelligenceView: React.FC<
                         <span className="font-title text-title-md text-on-surface truncate">
                           {doc.name}
                         </span>
-                        <span className="font-label text-label-md text-on-surface-muted tabular-nums">
-                          {doc.sizeLabel} · {doc.chunkCount} chunks ·{" "}
-                          <span className="text-success font-medium">
-                            {doc.storedInPgVector ? "pgvector" : doc.status}
+                        <span className="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface-muted tabular-nums">
+                          <span>
+                            {doc.sizeLabel} · {doc.chunkCount} chunks ·
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-success font-medium">
+                            <span
+                              aria-hidden="true"
+                              className="w-1.5 h-1.5 rounded-full bg-success"
+                            />
+                            <span>
+                              {doc.storedInPgVector ? "pgvector" : doc.status}
+                            </span>
                           </span>
                         </span>
                       </div>
@@ -437,7 +515,7 @@ export const DocumentIntelligenceView: React.FC<
                       type="button"
                       aria-label={`Remove ${doc.name}`}
                       onClick={() => handleDeleteDoc(doc)}
-                      className="p-1 rounded text-on-surface-muted hover:text-error"
+                      className="p-1 rounded-lg text-on-surface-muted hover:text-error"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -453,7 +531,7 @@ export const DocumentIntelligenceView: React.FC<
       </aside>
 
       {/* Source-Grounded Q&A Panel */}
-      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-md shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
+      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
         <div className="flex flex-col gap-1">
           <h3 className="font-headline text-title-lg text-primary">
             Source-Grounded Q&amp;A
@@ -477,7 +555,7 @@ export const DocumentIntelligenceView: React.FC<
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="e.g., What are the Week 1–2 onboarding milestones and housing stipend in Internship_Guidelines.pdf?"
-            className="w-full rounded-[10px] bg-surface border border-outline px-3 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+            className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
@@ -510,26 +588,30 @@ export const DocumentIntelligenceView: React.FC<
             <button
               type="submit"
               disabled={loading || !question.trim()}
-              className="inline-flex items-center gap-2 px-gutter-md py-2 rounded-[10px] bg-primary text-on-primary font-label text-label-lg hover:bg-secondary disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
             >
-              <span>{loading ? "Retrieving & answering..." : "Ask Document AI"}</span>
+              <span>{loading ? "Retrieving..." : "Ask Document AI"}</span>
               <Send className="w-4 h-4" />
             </button>
           </div>
         </form>
 
         {errorMsg && (
-          <div className="px-3 py-2.5 rounded-[10px] bg-error-container text-on-error-container font-body text-body-md">
-            {errorMsg}
+          <div className="px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => setErrorMsg(null)}
+              className="p-0.5 rounded hover:bg-black/5"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
         {loading && (
-          <div className="flex flex-col gap-3 animate-pulse">
-            <div className="h-4 w-3/4 bg-surface-hover rounded" />
-            <div className="h-4 w-full bg-surface-hover rounded" />
-            <div className="h-4 w-5/6 bg-surface-hover rounded" />
-          </div>
+          <BrandedLoader label="Retrieving vector chunks & grounding answer..." />
         )}
 
         {!loading && result && (
@@ -565,11 +647,36 @@ export const DocumentIntelligenceView: React.FC<
                   {result.citations.map((cit, idx) => (
                     <div
                       key={idx}
-                      className="rounded-md border border-outline bg-surface p-3 flex flex-col gap-1.5"
+                      className="rounded-xl border border-outline bg-surface p-3.5 flex flex-col gap-1.5"
                     >
-                      <div className="flex items-center gap-2 font-label text-label-md text-brand-indigo">
-                        <FileText className="w-4 h-4 shrink-0" />
-                        <span>{cit.documentName}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 font-label text-label-md text-brand-indigo">
+                          <FileText className="w-4 h-4 shrink-0" />
+                          <span>{cit.documentName}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(
+                              `${cit.documentName}: "${cit.excerpt}"`
+                            );
+                            setCopiedCitationIdx(idx);
+                            setTimeout(() => setCopiedCitationIdx(null), 1500);
+                          }}
+                          className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-muted hover:text-primary"
+                        >
+                          {copiedCitationIdx === idx ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-success" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Cite</span>
+                            </>
+                          )}
+                        </button>
                       </div>
                       <blockquote className="flex items-start gap-2 font-body text-body-md text-on-surface italic">
                         <Quote className="w-4 h-4 text-on-surface-muted shrink-0 mt-0.5" />
@@ -600,7 +707,7 @@ export const DocumentIntelligenceView: React.FC<
                         setQuestion(fq);
                         handleAsk(fq);
                       }}
-                      className="px-3 py-1.5 rounded-[10px] border border-outline bg-surface hover:bg-surface-hover font-body text-body-md text-on-surface text-left transition-colors duration-150"
+                      className="px-3 py-1.5 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150"
                     >
                       {fq}
                     </button>

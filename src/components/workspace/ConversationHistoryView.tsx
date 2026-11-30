@@ -6,6 +6,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { BrandMark } from "../BrandMark";
 import type {
   Conversation,
   SummaryRecord,
@@ -66,7 +67,8 @@ export const ConversationHistoryView: React.FC<
 
   return (
     <div className="flex flex-col gap-gutter-lg">
-      <div className="bg-surface-card border border-outline rounded-md shadow-sm p-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+      <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <BrandMark size="sm" />
         <label className="relative flex items-center flex-1 min-w-[240px]">
           <Search className="w-4 h-4 text-on-surface-muted absolute left-3 pointer-events-none" />
           <input
@@ -74,11 +76,11 @@ export const ConversationHistoryView: React.FC<
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter history by keyword, filename, or topic..."
-            className="w-full rounded-[10px] bg-surface border border-outline pl-9 pr-3 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+            className="w-full rounded-xl bg-surface border border-outline pl-9 pr-3 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
           />
         </label>
 
-        <div className="flex flex-wrap items-center gap-1 bg-surface border border-outline rounded-[10px] p-1">
+        <div className="flex flex-wrap items-center gap-1 bg-surface border border-outline rounded-xl p-1">
           {(
             [
               { id: "all", label: "All" },
@@ -91,9 +93,9 @@ export const ConversationHistoryView: React.FC<
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1 rounded-[6px] font-label text-label-md transition-colors ${
+              className={`px-3 py-1 rounded-lg font-label text-label-md transition-colors ${
                 filter === tab.id
-                  ? "bg-primary text-on-primary"
+                  ? "bg-[#0B1020] text-white"
                   : "text-on-surface-muted hover:text-on-surface"
               }`}
             >
@@ -103,31 +105,33 @@ export const ConversationHistoryView: React.FC<
         </div>
       </div>
 
-      <div className="bg-surface-card border border-outline rounded-md shadow-sm divide-y divide-outline">
+      <div className="bg-surface-card border border-outline rounded-xl shadow-sm divide-y divide-outline overflow-hidden">
         {totalResults === 0 ? (
           <div className="p-gutter-xl text-center font-body text-body-md text-on-surface-muted">
-            No workspace history matches &ldquo;{query}&rdquo;.
+            {query.trim()
+              ? `No workspace history matches "${query}".`
+              : "No workspace items in this category yet."}
           </div>
         ) : (
           <>
             {matchingConvs.map((conv) => (
               <div
                 key={conv.id}
-                className="flex items-center justify-between gap-3 p-gutter-md hover:bg-surface-hover/50 transition-colors"
+                className="flex items-center justify-between gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
               >
                 <button
                   type="button"
                   onClick={() => onOpenItem("ai-chat", conv.id)}
                   className="flex items-start gap-3 text-left min-w-0 flex-1"
                 >
-                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] bg-primary-container text-brand-indigo shrink-0">
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                     <MessageSquare className="w-[18px] h-[18px]" />
                   </span>
                   <div className="flex flex-col min-w-0">
                     <span className="font-title text-title-md text-on-surface truncate">
                       {conv.title}
                     </span>
-                    <span className="font-body text-body-md text-on-surface-muted truncate">
+                    <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
                       AI Chat · {conv.messages.length} messages · {conv.updatedAt}
                     </span>
                   </div>
@@ -137,7 +141,7 @@ export const ConversationHistoryView: React.FC<
                     type="button"
                     aria-label={`Delete ${conv.title}`}
                     onClick={() => onDeleteConversation(conv.id)}
-                    className="p-2 rounded text-on-surface-muted hover:text-error"
+                    className="p-2 rounded-lg text-on-surface-muted hover:text-error"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -150,16 +154,16 @@ export const ConversationHistoryView: React.FC<
                 key={doc.id}
                 type="button"
                 onClick={() => onOpenItem("document-intelligence", doc.id)}
-                className="w-full text-left flex items-start gap-3 p-gutter-md hover:bg-surface-hover/50 transition-colors"
+                className="w-full text-left flex items-start gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
               >
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] bg-primary-container text-brand-indigo shrink-0">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                   <FileText className="w-[18px] h-[18px]" />
                 </span>
                 <div className="flex flex-col min-w-0">
                   <span className="font-title text-title-md text-on-surface truncate">
                     {doc.name}
                   </span>
-                  <span className="font-body text-body-md text-on-surface-muted truncate">
+                  <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
                     Document Intelligence · {doc.sizeLabel} · {doc.chunkCount}{" "}
                     chunks · {doc.uploadedAt}
                   </span>
@@ -172,16 +176,16 @@ export const ConversationHistoryView: React.FC<
                 key={sum.id}
                 type="button"
                 onClick={() => onOpenItem("ai-summarizer", sum.id)}
-                className="w-full text-left flex items-start gap-3 p-gutter-md hover:bg-surface-hover/50 transition-colors"
+                className="w-full text-left flex items-start gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
               >
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] bg-primary-container text-brand-indigo shrink-0">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                   <Sparkles className="w-[18px] h-[18px]" />
                 </span>
                 <div className="flex flex-col min-w-0">
                   <span className="font-title text-title-md text-on-surface truncate">
                     {sum.title}
                   </span>
-                  <span className="font-body text-body-md text-on-surface-muted truncate">
+                  <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
                     AI Summarizer · {sum.keyTakeaways.length} takeaways ·{" "}
                     {sum.createdAt}
                   </span>
