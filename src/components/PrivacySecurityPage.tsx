@@ -2,6 +2,7 @@ import React from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Database,
   FileSearch,
   KeyRound,
@@ -121,11 +122,11 @@ export const PrivacySecurityPage: React.FC<PrivacySecurityPageProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={onReturnHome}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/8 font-label text-label-md transition-colors"
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl text-slate-300 hover:text-white hover:bg-white/8 ws-btn-text transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               <span>Home</span>
@@ -133,7 +134,7 @@ export const PrivacySecurityPage: React.FC<PrivacySecurityPageProps> = ({
             <button
               type="button"
               onClick={() => onEnterWorkspace("overview")}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-electric-violet to-electric-blue text-white font-label text-label-md shadow-sm hover:brightness-110 transition-all whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 px-3 sm:px-4 rounded-xl bg-gradient-to-r from-electric-violet to-electric-blue text-white ws-btn-text shadow-xs hover:brightness-110 transition-all whitespace-nowrap"
             >
               <span>Open Workspace</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -169,35 +170,35 @@ export const PrivacySecurityPage: React.FC<PrivacySecurityPageProps> = ({
         <section className="max-w-5xl mx-auto px-gutter-md lg:px-gutter-xl -mt-7 relative z-20">
           <div className="bg-surface-card border border-outline rounded-2xl shadow-md p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface-muted uppercase tracking-wider">
+              <span className="ws-meta uppercase tracking-wider">
                 Session Security
               </span>
-              <span className="font-title text-title-md text-primary flex items-center gap-1.5">
+              <span className="ws-card-title text-primary flex items-center gap-1.5">
                 <Lock className="w-4 h-4 text-brand-indigo shrink-0" />
                 <span>HttpOnly + HMAC + scrypt</span>
               </span>
             </div>
             <div className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface-muted uppercase tracking-wider">
+              <span className="ws-meta uppercase tracking-wider">
                 Query Isolation
               </span>
-              <span className="font-title text-title-md text-primary">
+              <span className="ws-card-title text-primary">
                 Owner-scoped SQL
               </span>
             </div>
             <div className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface-muted uppercase tracking-wider">
+              <span className="ws-meta uppercase tracking-wider">
                 API Secrets
               </span>
-              <span className="font-title text-title-md text-primary">
+              <span className="ws-card-title text-primary">
                 Server env only
               </span>
             </div>
             <div className="flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-surface-muted uppercase tracking-wider">
+              <span className="ws-meta uppercase tracking-wider">
                 Vector Engine
               </span>
-              <span className="font-title text-title-md text-primary truncate">
+              <span className="ws-card-title text-primary truncate">
                 {integrationStatus?.database.engine || "PostgreSQL + pgvector"}
               </span>
             </div>
@@ -211,27 +212,27 @@ export const PrivacySecurityPage: React.FC<PrivacySecurityPageProps> = ({
               const Icon = pillar.icon;
               return (
                 <RevealItem key={pillar.title}>
-                  <article className="h-full rounded-2xl bg-surface-card border border-outline p-6 shadow-sm flex flex-col gap-4">
+                  <article className="h-full rounded-2xl bg-surface-card border border-outline p-6 shadow-xs flex flex-col gap-4">
                     <div className="flex items-start gap-3">
                       <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                         <Icon className="w-5 h-5" aria-hidden="true" />
                       </span>
-                      <h2 className="font-headline text-title-lg text-primary pt-1">
+                      <h2 className="ws-section-title text-primary pt-1">
                         {pillar.title}
                       </h2>
                     </div>
-                    <p className="font-body text-body-md text-on-surface leading-relaxed">
+                    <p className="ws-body-sm">
                       {pillar.summary}
                     </p>
-                    <ul className="space-y-2 pt-2 border-t border-outline">
+                    <ul className="space-y-2.5 pt-3 border-t border-outline">
                       {pillar.details.map((item) => (
                         <li
                           key={item}
-                          className="flex items-start gap-2 font-body text-body-md text-on-surface-muted"
+                          className="flex items-start gap-2.5 ws-description"
                         >
-                          <span
+                          <CheckCircle2
                             aria-hidden="true"
-                            className="w-1.5 h-1.5 rounded-full bg-brand-indigo mt-2 shrink-0"
+                            className="w-4 h-4 text-brand-indigo mt-0.5 shrink-0"
                           />
                           <span>{item}</span>
                         </li>
@@ -245,18 +246,18 @@ export const PrivacySecurityPage: React.FC<PrivacySecurityPageProps> = ({
 
           <RevealSection className="rounded-2xl bg-[#0B1020] text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6 border border-white/10">
             <div className="flex flex-col gap-1.5 max-w-xl">
-              <h2 className="font-headline text-headline-md text-white">
+              <h2 className="ws-section-title text-white">
                 Manage your workspace data directly
               </h2>
-              <p className="font-body text-body-md text-slate-300">
-                Review active backend integrations, update your profile, or
-                clear local workspace state anytime inside Account Settings.
+              <p className="ws-body-sm text-slate-300">
+                Update your profile preferences, manage your session, or clear
+                local workspace cache anytime inside Account Settings.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onEnterWorkspace("settings")}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-electric-violet to-electric-blue text-white font-label text-label-lg hover:brightness-110 transition-all whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-xl bg-gradient-to-r from-electric-violet to-electric-blue text-white ws-btn-text hover:brightness-110 transition-all whitespace-nowrap shrink-0"
             >
               <span>Open Settings</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />

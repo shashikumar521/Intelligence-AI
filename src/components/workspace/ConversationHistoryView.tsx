@@ -88,21 +88,21 @@ export const ConversationHistoryView: React.FC<
     matchingAnalyses.length;
 
   return (
-    <div className="flex flex-col gap-gutter-lg">
-      <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+    <div className="flex flex-col gap-5">
+      <div className="bg-surface-card border border-outline rounded-2xl shadow-xs p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <BrandMark size="sm" />
         <label className="relative flex items-center flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-on-surface-muted absolute left-3 pointer-events-none" />
+          <Search className="w-4 h-4 text-on-surface-muted absolute left-3.5 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter history by keyword, filename, or topic..."
-            className="w-full rounded-xl bg-surface border border-outline pl-9 pr-3 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
+            className="w-full h-10 rounded-xl bg-surface border border-outline pl-9 pr-3.5 ws-body-sm text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
           />
         </label>
 
-        <div className="flex flex-wrap items-center gap-1 bg-surface border border-outline rounded-xl p-1">
+        <div className="flex items-center gap-1 bg-surface border border-outline rounded-xl p-1 max-w-full overflow-x-auto sidebar-scroll">
           {(
             [
               { id: "all", label: "All" },
@@ -116,7 +116,7 @@ export const ConversationHistoryView: React.FC<
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1 rounded-lg font-label text-label-md transition-colors ${
+              className={`px-3 py-1.5 rounded-lg ws-meta transition-colors whitespace-nowrap shrink-0 ${
                 filter === tab.id
                   ? "bg-[#0B1020] text-white"
                   : "text-on-surface-muted hover:text-on-surface"
@@ -128,7 +128,7 @@ export const ConversationHistoryView: React.FC<
         </div>
       </div>
 
-      <div className="bg-surface-card border border-outline rounded-xl shadow-sm divide-y divide-outline overflow-hidden">
+      <div className="bg-surface-card border border-outline rounded-2xl shadow-xs divide-y divide-outline overflow-hidden">
         {totalResults === 0 ? (
           <EmptyState
             icon={History}
@@ -171,22 +171,24 @@ export const ConversationHistoryView: React.FC<
             {matchingConvs.map((conv) => (
               <div
                 key={conv.id}
-                className="flex items-center justify-between gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
+                className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-surface-hover/55 transition-colors"
               >
                 <button
                   type="button"
                   onClick={() => onOpenItem("ai-chat", conv.id)}
-                  className="flex items-start gap-3 text-left min-w-0 flex-1"
+                  className="flex items-start gap-3.5 text-left min-w-0 flex-1"
                 >
                   <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                     <MessageSquare className="w-[18px] h-[18px]" />
                   </span>
-                  <div className="flex flex-col min-w-0">
-                    <span className="font-title text-title-md text-on-surface truncate">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="ws-card-title text-on-surface truncate">
                       {conv.title}
                     </span>
-                    <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
-                      AI Chat · {conv.messages.length} messages · {conv.updatedAt}
+                    <span className="ws-description truncate tabular-nums">
+                      AI Chat · {conv.messages.length}{" "}
+                      {conv.messages.length === 1 ? "message" : "messages"} ·{" "}
+                      {conv.updatedAt}
                     </span>
                   </div>
                 </button>
@@ -206,23 +208,24 @@ export const ConversationHistoryView: React.FC<
                 key={doc.id}
                 type="button"
                 onClick={() => onOpenItem("document-intelligence", doc.id)}
-                className="w-full text-left flex items-start gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
+                className="w-full text-left flex items-start gap-3.5 px-5 py-4 hover:bg-surface-hover/55 transition-colors"
               >
                 <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                   <FileText className="w-[18px] h-[18px]" />
                 </span>
-                <div className="flex flex-col min-w-0">
-                  <span className="font-title text-title-md text-on-surface truncate">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="ws-card-title text-on-surface truncate">
                     {doc.name}
                   </span>
-                  <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
+                  <span className="ws-description truncate tabular-nums">
                     Document Intelligence · {doc.sizeLabel}
                     {typeof doc.pageCount === "number" && doc.pageCount > 0
                       ? ` · ${doc.pageCount} ${
                           doc.pageCount === 1 ? "page" : "pages"
                         }`
                       : ""}{" "}
-                    · {doc.chunkCount} chunks · {doc.uploadedAt}
+                    · {doc.chunkCount}{" "}
+                    {doc.chunkCount === 1 ? "chunk" : "chunks"} · {doc.uploadedAt}
                   </span>
                 </div>
               </button>
@@ -231,23 +234,26 @@ export const ConversationHistoryView: React.FC<
             {matchingSummaries.map((sum) => (
               <div
                 key={sum.id}
-                className="flex items-center justify-between gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
+                className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-surface-hover/55 transition-colors"
               >
                 <button
                   type="button"
                   onClick={() => onOpenItem("ai-summarizer", sum.id)}
-                  className="flex items-start gap-3 text-left min-w-0 flex-1"
+                  className="flex items-start gap-3.5 text-left min-w-0 flex-1"
                 >
                   <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                     <Sparkles className="w-[18px] h-[18px]" />
                   </span>
-                  <div className="flex flex-col min-w-0">
-                    <span className="font-title text-title-md text-on-surface truncate">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="ws-card-title text-on-surface truncate">
                       {sum.title}
                     </span>
-                    <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
-                      AI Summarizer · {sum.keyTakeaways.length} takeaways ·{" "}
-                      {sum.createdAt}
+                    <span className="ws-description truncate tabular-nums">
+                      AI Summarizer · {sum.keyTakeaways.length}{" "}
+                      {sum.keyTakeaways.length === 1
+                        ? "takeaway"
+                        : "takeaways"}{" "}
+                      · {sum.createdAt}
                     </span>
                   </div>
                 </button>
@@ -267,23 +273,25 @@ export const ConversationHistoryView: React.FC<
             {matchingAnalyses.map((ana) => (
               <div
                 key={ana.id}
-                className="flex items-center justify-between gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
+                className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-surface-hover/55 transition-colors"
               >
                 <button
                   type="button"
                   onClick={() => onOpenItem("content-analysis", ana.id)}
-                  className="flex items-start gap-3 text-left min-w-0 flex-1"
+                  className="flex items-start gap-3.5 text-left min-w-0 flex-1"
                 >
                   <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
                     <BarChart3 className="w-[18px] h-[18px]" />
                   </span>
-                  <div className="flex flex-col min-w-0">
-                    <span className="font-title text-title-md text-on-surface truncate">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="ws-card-title text-on-surface truncate">
                       {ana.title}
                     </span>
-                    <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
+                    <span className="ws-description truncate tabular-nums">
                       Content Analysis · {ana.sentimentLabel} ·{" "}
-                      {ana.themes.length} themes · {ana.createdAt}
+                      {ana.themes.length}{" "}
+                      {ana.themes.length === 1 ? "theme" : "themes"} ·{" "}
+                      {ana.createdAt}
                     </span>
                   </div>
                 </button>

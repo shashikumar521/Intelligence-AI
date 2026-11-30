@@ -8,7 +8,6 @@ import {
   useTransform,
 } from "motion/react";
 import {
-  AlertCircle,
   ArrowRight,
   FileSearch,
   Menu,
@@ -27,7 +26,6 @@ import {
   RevealStagger,
 } from "./MotionPrimitives";
 import { ABOUT_SCULPTURE_IMG, HERO_SPHERE_IMG } from "../data/seedData";
-import { parseApiErrorResponse } from "../utils/errors";
 import type { UserProfile, WorkspaceSection } from "../types";
 
 export interface AuthSessionPayload {
@@ -41,11 +39,11 @@ export interface AuthSessionPayload {
 }
 
 interface CinematicHomepageProps {
-  user: UserProfile;
+  user?: UserProfile;
   isAuthenticatedUser: boolean;
   onEnterWorkspace: (section?: WorkspaceSection) => void;
   onOpenSecurity: () => void;
-  onAuthSuccess: (auth: AuthSessionPayload) => void;
+  onAuthSuccess?: (auth: AuthSessionPayload) => void;
 }
 
 const HERO_PARTICLES = [
@@ -83,24 +81,12 @@ const WORKFLOW_STEPS = [
 ];
 
 export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
-  user,
   isAuthenticatedUser,
   onEnterWorkspace,
   onOpenSecurity,
-  onAuthSuccess,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [signInOpen, setSignInOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [policyModal, setPolicyModal] = useState<"terms" | null>(null);
-
-  const [nameInput, setNameInput] = useState("");
-  const [emailInput, setEmailInput] = useState(
-    user.email.endsWith("@workspace.local") ? "" : user.email
-  );
-  const [passwordInput, setPasswordInput] = useState("");
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const [scrolled, setScrolled] = useState(false);
   const [activeNav, setActiveNav] = useState<"home" | "about">("home");
@@ -139,7 +125,6 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setSignInOpen(false);
         setPolicyModal(null);
         setMobileMenuOpen(false);
       }
@@ -193,71 +178,6 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
   const handleHeroPointerLeave = () => {
     pointerX.set(0);
     pointerY.set(0);
-  };
-
-  const openAuthModal = (mode: "login" | "register" = "login") => {
-    setAuthMode(mode);
-    setAuthError(null);
-    setSignInOpen(true);
-  };
-
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (authSubmitting) return;
-
-    const trimmedEmail = emailInput.trim().toLowerCase();
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setAuthError("Please enter a valid work email address.");
-      return;
-    }
-
-    if (!passwordInput || (authMode === "register" && passwordInput.length < 8)) {
-      setAuthError(
-        authMode === "register"
-          ? "Password must be at least 8 characters."
-          : "Please enter your password."
-      );
-      return;
-    }
-
-    setAuthError(null);
-    setAuthSubmitting(true);
-
-    try {
-      const endpoint =
-        authMode === "register" ? "/api/auth/register" : "/api/auth/login";
-      const res = await fetch(endpoint, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Requested-With": "XMLHttpRequest",
-        },
-        body: JSON.stringify({
-          email: trimmedEmail,
-          password: passwordInput,
-          name: authMode === "register" ? nameInput.trim() : undefined,
-        }),
-      });
-
-      if (!res.ok) {
-        const parsedErr = await parseApiErrorResponse(
-          res,
-          "Authentication failed."
-        );
-        setAuthError(parsedErr.message);
-        return;
-      }
-
-      const data = (await res.json()) as AuthSessionPayload;
-      setPasswordInput("");
-      setSignInOpen(false);
-      onAuthSuccess(data);
-    } catch {
-      setAuthError("Unable to reach the authentication server. Please retry.");
-    } finally {
-      setAuthSubmitting(false);
-    }
   };
 
   return (
@@ -333,23 +253,6 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
               >
                 Trust Center
               </button>
-              {isAuthenticatedUser ? (
-                <button
-                  type="button"
-                  onClick={() => onEnterWorkspace("overview")}
-                  className="py-1 font-label text-label-lg text-soft-lavender hover:text-white transition-colors duration-150 whitespace-nowrap shrink-0"
-                >
-                  {user.name}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => openAuthModal("login")}
-                  className="py-1 font-label text-label-lg text-slate-300 hover:text-white transition-colors duration-150 whitespace-nowrap shrink-0"
-                >
-                  Sign In
-                </button>
-              )}
             </nav>
 
             <button
@@ -417,18 +320,6 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
                 Privacy &amp; Security
               </button>
               <div className="pt-2 mt-1 border-t border-white/10 flex flex-col gap-2">
-                {!isAuthenticatedUser && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      openAuthModal("login");
-                    }}
-                    className="w-full px-3 py-3 rounded-[10px] border border-white/15 bg-white/5 font-label text-label-lg text-white text-center hover:bg-white/10"
-                  >
-                    Sign In
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1053,15 +944,6 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
                   aria-hidden="true"
                 />
               </button>
-              {!isAuthenticatedUser && (
-                <button
-                  type="button"
-                  onClick={() => openAuthModal("register")}
-                  className="inline-flex items-center justify-center px-6 py-3.5 rounded-[10px] bg-white/[0.08] border border-white/15 text-white font-label text-label-lg hover:bg-white/[0.14] transition-colors whitespace-nowrap"
-                >
-                  Create Free Account
-                </button>
-              )}
             </div>
           </RevealSection>
         </section>
@@ -1113,13 +995,6 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
                   className="font-body text-body-md text-slate-400 hover:text-white transition-colors self-start"
                 >
                   Privacy &amp; Security
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal("login")}
-                  className="font-body text-body-md text-slate-400 hover:text-white transition-colors self-start"
-                >
-                  Sign In
                 </button>
                 <button
                   type="button"
@@ -1208,208 +1083,6 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
           </div>
         </div>
       </footer>
-
-      {/* Sign In / Create Account Modal */}
-      <AnimatePresence>
-        {signInOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-[#0B1020]/70 backdrop-blur-sm flex items-center justify-center p-gutter-md"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="signin-title"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setSignInOpen(false);
-            }}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.22, ease: EASE_CINEMATIC }}
-              className="bg-surface-card border border-outline rounded-2xl shadow-2xl w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md"
-            >
-              <div className="flex items-start justify-between gap-gutter-sm">
-                <div className="flex items-center gap-3">
-                  <BrandMark variant="lockup" surface="light" size="md" />
-                  <div className="flex flex-col gap-0.5">
-                    <h2
-                      id="signin-title"
-                      className="font-headline text-headline-md text-primary"
-                    >
-                      {authMode === "login" ? "Sign in" : "Create account"}
-                    </h2>
-                    <p className="font-body text-body-md text-on-surface-muted">
-                      {authMode === "login"
-                        ? "Access your account-isolated workspace."
-                        : "Set up private workspace persistence."}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close authentication dialog"
-                  onClick={() => setSignInOpen(false)}
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] text-on-surface-muted hover:bg-surface-hover hover:text-on-surface transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Mode Switcher */}
-              <div
-                role="tablist"
-                aria-label="Authentication mode"
-                className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface border border-outline"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === "login"}
-                  onClick={() => {
-                    setAuthMode("login");
-                    setAuthError(null);
-                  }}
-                  className={`py-2 rounded-lg font-label text-label-md transition-colors ${
-                    authMode === "login"
-                      ? "bg-[#0B1020] text-white"
-                      : "text-on-surface-muted hover:text-on-surface"
-                  }`}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMode === "register"}
-                  onClick={() => {
-                    setAuthMode("register");
-                    setAuthError(null);
-                  }}
-                  className={`py-2 rounded-lg font-label text-label-md transition-colors ${
-                    authMode === "register"
-                      ? "bg-[#0B1020] text-white"
-                      : "text-on-surface-muted hover:text-on-surface"
-                  }`}
-                >
-                  Create Account
-                </button>
-              </div>
-
-              <form
-                onSubmit={handleAuthSubmit}
-                noValidate
-                className="flex flex-col gap-gutter-md"
-              >
-                {authMode === "register" && (
-                  <label className="flex flex-col gap-1.5">
-                    <span className="font-label text-label-md text-on-surface">
-                      Full name
-                    </span>
-                    <input
-                      type="text"
-                      value={nameInput}
-                      onChange={(e) => setNameInput(e.target.value)}
-                      placeholder="Alex Rivera"
-                      className="w-full rounded-[10px] bg-surface border border-outline px-3 py-2.5 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none transition-all"
-                    />
-                  </label>
-                )}
-
-                <label className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-on-surface">
-                    Work email
-                  </span>
-                  <input
-                    type="email"
-                    required
-                    autoFocus
-                    value={emailInput}
-                    onChange={(e) => {
-                      setEmailInput(e.target.value);
-                      if (authError) setAuthError(null);
-                    }}
-                    placeholder="you@company.com"
-                    className="w-full rounded-[10px] bg-surface border border-outline px-3 py-2.5 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none transition-all"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-on-surface">
-                    Password{" "}
-                    {authMode === "register" && (
-                      <span className="text-on-surface-muted font-normal">
-                        (min 8 characters)
-                      </span>
-                    )}
-                  </span>
-                  <input
-                    type="password"
-                    required
-                    value={passwordInput}
-                    onChange={(e) => {
-                      setPasswordInput(e.target.value);
-                      if (authError) setAuthError(null);
-                    }}
-                    placeholder="••••••••"
-                    className="w-full rounded-[10px] bg-surface border border-outline px-3 py-2.5 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/20 focus:outline-none transition-all"
-                  />
-                </label>
-
-                {authError && (
-                  <div
-                    role="alert"
-                    className="px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-start gap-2"
-                  >
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{authError}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={authSubmitting}
-                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-[10px] bg-gradient-to-r from-electric-violet to-electric-blue text-white font-label text-label-lg shadow-md hover:brightness-110 disabled:opacity-60 active:scale-[0.99] transition-all duration-150"
-                >
-                  {authSubmitting
-                    ? authMode === "register"
-                      ? "Creating Account..."
-                      : "Signing In..."
-                    : authMode === "register"
-                    ? "Create Account & Enter"
-                    : "Sign In & Enter"}
-                </button>
-
-                <div className="pt-2 border-t border-outline flex flex-wrap items-center justify-between gap-2 text-label-sm font-label">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSignInOpen(false);
-                      onEnterWorkspace("overview");
-                    }}
-                    className="text-brand-indigo hover:underline"
-                  >
-                    Continue as Guest Session
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSignInOpen(false);
-                      onOpenSecurity();
-                    }}
-                    className="text-on-surface-muted hover:text-primary"
-                  >
-                    How authentication works
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Terms Modal */}
       <AnimatePresence>

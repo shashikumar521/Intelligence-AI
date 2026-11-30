@@ -7,6 +7,7 @@ import {
   MAX_UPLOAD_BYTES,
   parseUploadedDocument,
 } from "../server/services/documentParser.ts";
+import { enableInMemoryStoreForTests } from "../server/services/database.ts";
 
 // Configure test-only provider env BEFORE importing createApiApp so env checks pass
 // (External Groq/Cloudflare HTTP calls are intercepted below for deterministic local verification)
@@ -336,41 +337,137 @@ async function runTests() {
         });
       }
 
-      if (allContent.includes("retrieval-augmented Document Intelligence")) {
-        const hasRevenue = allContent.includes("42 percent");
-        const payload = hasRevenue
-          ? {
-              answer:
-                "According to Q3_Atlas_Report.pdf (Page 1), total revenue grew 42 percent year over year to 18.4 million dollars.",
-              confidence: "High",
-              citations: [
-                {
-                  documentName: "Q3_Atlas_Report.pdf",
-                  excerpt:
-                    "Total revenue grew 42 percent year over year to 18.4 million dollars",
-                  relevanceNote: "Directly answers Q3 revenue growth.",
-                  pageNumber: 1,
-                },
-                {
-                  // Deliberately inject a fabricated citation to verify server-side citation filter strips it!
-                  documentName: "Hallucinated_Doc.pdf",
-                  excerpt: "Fabricated quote that does not exist.",
-                  relevanceNote: "Fake",
-                  pageNumber: 99,
-                },
-              ],
-              followUpQuestions: ["When does Project Atlas phase two launch?"],
-            }
-          : {
-              answer:
-                "The selected documents do not contain information answering that question.",
-              confidence: "Not Found",
-              citations: [],
-              followUpQuestions: [],
-            };
+      if (allContent.includes("Document Intelligence analyst")) {
+        const userPrompt = body.messages?.[body.messages.length - 1]?.content || "";
+        const qSplitIdx = userPrompt.lastIndexOf("\n\nQUESTION:");
+        const sourcesSection = qSplitIdx >= 0 ? userPrompt.slice(0, qSplitIdx) : userPrompt;
+        const askedQuestion = (
+          qSplitIdx >= 0 ? userPrompt.slice(qSplitIdx + "\n\nQUESTION:".length) : ""
+        ).toLowerCase();
+
+        if (askedQuestion.includes("revenue growth") && sourcesSection.includes("42 percent")) {
+          const payload = {
+            answer:
+              "According to Q3_Atlas_Report.pdf (Page 1), total revenue grew 42 percent year over year to 18.4 million dollars.",
+            confidence: "High",
+            citations: [
+              {
+                documentName: "Q3_Atlas_Report.pdf",
+                excerpt:
+                  "Total revenue grew 42 percent year over year to 18.4 million dollars",
+                relevanceNote: "Directly answers Q3 revenue growth.",
+                pageNumber: 1,
+              },
+              {
+                // Deliberately inject a fabricated citation to verify server-side citation filter strips it!
+                documentName: "Hallucinated_Doc.pdf",
+                excerpt: "Fabricated quote that does not exist.",
+                relevanceNote: "Fake",
+                pageNumber: 99,
+              },
+            ],
+            followUpQuestions: ["When does Project Atlas phase two launch?"],
+          };
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: JSON.stringify(payload) } }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        if (
+          askedQuestion.includes("telemetry bus") &&
+          sourcesSection.includes("Orion-X") &&
+          sourcesSection.includes("telemetry bus")
+        ) {
+          const payload = {
+            answer:
+              "Orion-X operates a dual-redundant telemetry bus at 480 Mbps with thermal cutoff at 92 degrees Celsius.",
+            confidence: "High",
+            citations: [
+              {
+                documentName: "orion-x.txt",
+                excerpt:
+                  "Orion-X uses a dual-redundant telemetry bus at 480 Mbps and enforces a thermal cutoff at 92 degrees Celsius.",
+                relevanceNote: "Specifies Orion-X telemetry bus and thermal threshold.",
+                pageNumber: null,
+              },
+            ],
+            followUpQuestions: ["What is the Orion-X battery reserve?"],
+          };
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: JSON.stringify(payload) } }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        if (
+          askedQuestion.includes("grading breakdown") &&
+          sourcesSection.includes("midterm accounts for 30 percent")
+        ) {
+          const payload = {
+            answer:
+              "Per Page 2 of CS401_Syllabus.pdf, the midterm accounts for 30 percent of the final grade, weekly labs are 25 percent, and the capstone project is 45 percent.",
+            confidence: "High",
+            citations: [
+              {
+                documentName: "CS401_Syllabus.pdf",
+                excerpt:
+                  "Grading Breakdown: midterm accounts for 30 percent, weekly labs represent 25 percent, and the final capstone project carries 45 percent.",
+                relevanceNote: "States exact CS-401 grading weights from Page 2.",
+                pageNumber: 2,
+              },
+            ],
+            followUpQuestions: ["What is the late submission penalty on Page 4?"],
+          };
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: JSON.stringify(payload) } }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        if (
+          askedQuestion.includes("late submission penalty") &&
+          sourcesSection.includes("late submissions incur a 15 percent daily penalty")
+        ) {
+          const payload = {
+            answer:
+              "Per Page 4 of CS401_Syllabus.pdf, late submissions incur a 15 percent daily penalty up to three calendar days.",
+            confidence: "High",
+            citations: [
+              {
+                documentName: "CS401_Syllabus.pdf",
+                excerpt:
+                  "Academic Policy: late submissions incur a 15 percent daily penalty for up to three calendar days.",
+                relevanceNote: "Directly cites late submission policy on Page 4.",
+                pageNumber: 4,
+              },
+            ],
+            followUpQuestions: [],
+          };
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: JSON.stringify(payload) } }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        const notFoundPayload = {
+          answer:
+            "The selected documents do not contain information answering that question.",
+          confidence: "Not Found",
+          citations: [],
+          followUpQuestions: [],
+        };
         return new Response(
           JSON.stringify({
-            choices: [{ message: { content: JSON.stringify(payload) } }],
+            choices: [{ message: { content: JSON.stringify(notFoundPayload) } }],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
@@ -447,6 +544,7 @@ async function runTests() {
     return originalFetch(input, init);
   }) as typeof fetch;
 
+  enableInMemoryStoreForTests();
   const { createApiApp } = await import("../server/app.ts");
   const app = createApiApp();
   const server = http.createServer(app);
@@ -463,9 +561,13 @@ async function runTests() {
     await test("GET /api/health, /api/status, and unknown /api/* return JSON (no HTML 404)", async () => {
       const healthRes = await originalFetch(`${baseUrl}/api/health`);
       assert.equal(healthRes.status, 200);
-      const health = (await healthRes.json()) as { status: string; pdfSupport: boolean };
-      assert.equal(health.status, "ok");
-      assert.equal(health.pdfSupport, true);
+      const health = (await healthRes.json()) as {
+        ok: boolean;
+        configured: boolean;
+        integrations: { groq: { configured: boolean } };
+      };
+      assert.equal(health.ok, true);
+      assert.equal(health.integrations.groq.configured, true);
 
       const statusRes = await originalFetch(`${baseUrl}/api/status`);
       assert.equal(statusRes.status, 200);
@@ -571,15 +673,22 @@ async function runTests() {
         }),
       });
       assert.equal(patchRes.status, 200);
+      accountACookie = extractCookie(patchRes) || accountACookie;
+      const patchJson = (await patchRes.json()) as { token: string };
+      accountAToken = patchJson.token || accountAToken;
 
-      const meRes = await originalFetch(`${baseUrl}/api/auth/me`, {
+      const sessionRes = await originalFetch(`${baseUrl}/api/auth/session`, {
         headers: { Cookie: accountACookie },
       });
-      assert.equal(meRes.status, 200);
-      const me = (await meRes.json()) as { user: { name: string; defaultModule: string; defaultThinking: string } };
-      assert.equal(me.user.name, "Alice R.");
-      assert.equal(me.user.defaultModule, "document-intelligence");
-      assert.equal(me.user.defaultThinking, "HIGH");
+      assert.equal(sessionRes.status, 200);
+      const sess = (await sessionRes.json()) as {
+        authenticated: boolean;
+        user: { name: string; defaultModule: string; defaultThinking: string };
+      };
+      assert.equal(sess.authenticated, true);
+      assert.equal(sess.user.name, "Alice R.");
+      assert.equal(sess.user.defaultModule, "document-intelligence");
+      assert.equal(sess.user.defaultThinking, "HIGH");
 
       // Register Account B for isolation tests
       const regB = await originalFetch(`${baseUrl}/api/auth/register`, {
@@ -607,11 +716,11 @@ async function runTests() {
         },
         body: JSON.stringify({
           conversationId: convId,
-          conversationTitle: "Architecture Check",
-          userMessageId: userMsgId,
+          title: "Architecture Check",
           assistantMessageId: "msg-ai-1",
-          message: "Explain SSE streaming.",
-          history: [],
+          messages: [
+            { id: userMsgId, role: "user", text: "Explain SSE streaming." },
+          ],
           thinkingLevel: "HIGH",
           systemInstruction: "Be concise and technical.",
         }),
@@ -632,11 +741,11 @@ async function runTests() {
         },
         body: JSON.stringify({
           conversationId: convId,
-          conversationTitle: "Architecture Check",
-          userMessageId: userMsgId,
+          title: "Architecture Check",
           assistantMessageId: "msg-ai-1",
-          message: "Explain SSE streaming.",
-          history: [],
+          messages: [
+            { id: userMsgId, role: "user", text: "Explain SSE streaming." },
+          ],
           thinkingLevel: "MEDIUM",
         }),
       });
@@ -703,7 +812,7 @@ async function runTests() {
       const extractForm = new FormData();
       extractForm.append(
         "file",
-        new Blob([twoPagePdf], { type: "application/pdf" }),
+        new Blob([new Uint8Array(twoPagePdf)], { type: "application/pdf" }),
         "Q3_Atlas_Report.pdf"
       );
       const extractRes = await originalFetch(`${baseUrl}/api/documents/extract`, {
@@ -712,15 +821,26 @@ async function runTests() {
         body: extractForm,
       });
       assert.equal(extractRes.status, 200);
-      const extracted = (await extractRes.json()) as { fileType: string; pageCount: number };
+      const extracted = (await extractRes.json()) as {
+        fileType: string;
+        pageCount: number;
+        text: string;
+        contentText: string;
+        wordCount: number;
+        chunkEstimate: number;
+      };
       assert.equal(extracted.fileType, "pdf");
       assert.equal(extracted.pageCount, 2);
+      assert.ok(extracted.contentText.length > 0);
+      assert.equal(extracted.contentText, extracted.text);
+      assert.ok(extracted.wordCount > 10);
+      assert.ok(extracted.chunkEstimate >= 2);
 
       // 2. Scanned PDF rejected with 422 SCANNED_PDF_NO_OCR
       const scannedForm = new FormData();
       scannedForm.append(
         "file",
-        new Blob([scannedBlankPdf], { type: "application/pdf" }),
+        new Blob([new Uint8Array(scannedBlankPdf)], { type: "application/pdf" }),
         "scan_only.pdf"
       );
       const scannedRes = await originalFetch(`${baseUrl}/api/documents/ingest`, {
@@ -736,7 +856,7 @@ async function runTests() {
       const ingestForm = new FormData();
       ingestForm.append(
         "file",
-        new Blob([twoPagePdf], { type: "application/pdf" }),
+        new Blob([new Uint8Array(twoPagePdf)], { type: "application/pdf" }),
         "Q3_Atlas_Report.pdf"
       );
       const ingestRes = await originalFetch(`${baseUrl}/api/documents/ingest`, {
@@ -744,7 +864,7 @@ async function runTests() {
         headers: { Authorization: `Bearer ${accountAToken}` },
         body: ingestForm,
       });
-      assert.equal(ingestRes.status, 200);
+      assert.equal(ingestRes.status, 201);
       const ingested = (await ingestRes.json()) as {
         id: string;
         fileType: string;
@@ -853,7 +973,7 @@ async function runTests() {
         }),
       });
       assert.equal(saveTplRes.status, 201);
-      promptId = ((await saveTplRes.json()) as { prompt: { id: string } }).prompt.id;
+      promptId = ((await saveTplRes.json()) as { template: { id: string } }).template.id;
 
       // Global Search
       const searchRes = await originalFetch(`${baseUrl}/api/search?q=Atlas`, {
@@ -863,24 +983,26 @@ async function runTests() {
       const searchData = (await searchRes.json()) as {
         results: Array<{ category: string; id: string }>;
       };
-      assert.ok(searchData.results.some((r) => r.category === "document" && r.id === pdfDocId));
-      assert.ok(searchData.results.some((r) => r.category === "prompt" && r.id === promptId));
+      assert.ok(searchData.results.some((r) => r.category === "Documents" && r.id === pdfDocId));
+      assert.ok(searchData.results.some((r) => r.category === "Prompt Templates" && r.id === promptId));
 
       // Insights
       const insightsRes = await originalFetch(`${baseUrl}/api/insights`, {
         headers: { Authorization: `Bearer ${accountAToken}` },
       });
       assert.equal(insightsRes.status, 200);
-      const insights = (await insightsRes.json()) as {
-        totalConversations: number;
-        totalDocuments: number;
-        totalSummaries: number;
-        analysesCount: number;
+      const insightsPayload = (await insightsRes.json()) as {
+        insights: {
+          totalConversations: number;
+          totalDocuments: number;
+          totalSummaries: number;
+          analysesCount: number;
+        };
       };
-      assert.equal(insights.totalConversations, 1);
-      assert.equal(insights.totalDocuments, 1);
-      assert.equal(insights.totalSummaries, 1);
-      assert.equal(insights.analysesCount, 1);
+      assert.equal(insightsPayload.insights.totalConversations, 1);
+      assert.equal(insightsPayload.insights.totalDocuments, 1);
+      assert.equal(insightsPayload.insights.totalSummaries, 1);
+      assert.equal(insightsPayload.insights.analysesCount, 1);
 
       // Notifications
       const notifsRes = await originalFetch(`${baseUrl}/api/notifications`, {
@@ -894,6 +1016,216 @@ async function runTests() {
         headers: { Authorization: `Bearer ${accountAToken}` },
       });
       assert.equal(readAllRes.status, 200);
+    });
+
+    await test("Regression: Orion-X TXT + 4-page PDF Syllabus (pgvector & session-extract RAG, citations, Not Found & error distinction)", async () => {
+      // A. Orion-X TXT upload via pgvector ingest & session extract
+      const orionContent = [
+        "Orion-X Hardware Architecture Specification.",
+        "Orion-X uses a dual-redundant telemetry bus at 480 Mbps and enforces a thermal cutoff at 92 degrees Celsius.",
+        "Backup lithium-silicon cells sustain 18 hours of autonomous telemetry.",
+      ].join(" ");
+
+      const orionForm = new FormData();
+      orionForm.append("file", new Blob([orionContent], { type: "text/plain" }), "orion-x.txt");
+      const orionIngestRes = await originalFetch(`${baseUrl}/api/documents/ingest`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accountAToken}` },
+        body: orionForm,
+      });
+      assert.equal(orionIngestRes.status, 201);
+      const orionIngested = (await orionIngestRes.json()) as { id: string; chunkCount: number };
+      assert.ok(orionIngested.chunkCount >= 1);
+
+      const orionAskRes = await originalFetch(`${baseUrl}/api/document/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accountAToken}` },
+        body: JSON.stringify({
+          question: "What telemetry bus speed and thermal cutoff does Orion-X use?",
+          documents: [{ id: orionIngested.id, name: "orion-x.txt", storedInPgVector: true }],
+        }),
+      });
+      assert.equal(orionAskRes.status, 200);
+      const orionAnswer = (await orionAskRes.json()) as {
+        confidence: string;
+        answer: string;
+        citations: Array<{ documentName: string }>;
+      };
+      assert.equal(orionAnswer.confidence, "High");
+      assert.match(orionAnswer.answer, /480 Mbps/);
+      assert.equal(orionAnswer.citations[0]?.documentName, "orion-x.txt");
+
+      // B. 4-Page PDF Syllabus (multi-page extraction, >=4 chunks, session-mode + pgvector RAG)
+      const syllabusPdf = buildPdfBuffer([
+        "CS-401 Distributed Systems Syllabus. Instructor: Dr. Elena Vance. Office hours are Tuesdays and Thursdays in Hall 302.",
+        "Grading Breakdown: midterm accounts for 30 percent, weekly labs represent 25 percent, and the final capstone project carries 45 percent.",
+        "Weekly Schedule: Weeks 1 to 4 cover consensus protocols, Raft leader election, replicated logs, and vector clocks.",
+        "Academic Policy: late submissions incur a 15 percent daily penalty for up to three calendar days. Zero tolerance for plagiarism.",
+      ]);
+
+      // B1. Session-mode /api/documents/extract contract + chunked Q&A
+      const syllabusExtractForm = new FormData();
+      syllabusExtractForm.append(
+        "file",
+        new Blob([new Uint8Array(syllabusPdf)], { type: "application/pdf" }),
+        "CS401_Syllabus.pdf"
+      );
+      const syllabusExtractRes = await originalFetch(`${baseUrl}/api/documents/extract`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accountAToken}` },
+        body: syllabusExtractForm,
+      });
+      assert.equal(syllabusExtractRes.status, 200);
+      const syllabusExtracted = (await syllabusExtractRes.json()) as {
+        pageCount: number;
+        chunkEstimate: number;
+        contentText: string;
+        text: string;
+        wordCount: number;
+      };
+      assert.equal(syllabusExtracted.pageCount, 4);
+      assert.ok(syllabusExtracted.chunkEstimate >= 4, "4-page syllabus must never collapse to 1 chunk");
+      assert.ok(syllabusExtracted.contentText.includes("[Page 4]"));
+      assert.equal(syllabusExtracted.contentText, syllabusExtracted.text);
+
+      const sessionAskRes = await originalFetch(`${baseUrl}/api/document/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accountAToken}` },
+        body: JSON.stringify({
+          question: "What is the late submission penalty?",
+          documents: [
+            {
+              id: "session-syllabus-1",
+              name: "CS401_Syllabus.pdf",
+              fileType: "pdf",
+              contentText: syllabusExtracted.contentText,
+              storedInPgVector: false,
+            },
+          ],
+        }),
+      });
+      assert.equal(sessionAskRes.status, 200);
+      const sessionAskJson = (await sessionAskRes.json()) as {
+        confidence: string;
+        answer: string;
+        citations: Array<{ documentName: string; pageNumber?: number | null }>;
+      };
+      assert.equal(sessionAskJson.confidence, "High");
+      assert.match(sessionAskJson.answer, /15 percent daily penalty/);
+      assert.equal(sessionAskJson.citations[0]?.pageNumber, 4);
+
+      // B2. pgvector /api/documents/ingest + Q&A across all 4 pages
+      const syllabusIngestForm = new FormData();
+      syllabusIngestForm.append(
+        "file",
+        new Blob([new Uint8Array(syllabusPdf)], { type: "application/pdf" }),
+        "CS401_Syllabus.pdf"
+      );
+      const syllabusIngestRes = await originalFetch(`${baseUrl}/api/documents/ingest`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accountAToken}` },
+        body: syllabusIngestForm,
+      });
+      assert.equal(syllabusIngestRes.status, 201);
+      const syllabusIngested = (await syllabusIngestRes.json()) as {
+        id: string;
+        pageCount: number;
+        chunkCount: number;
+        dimensions: number;
+      };
+      assert.equal(syllabusIngested.pageCount, 4);
+      assert.ok(syllabusIngested.chunkCount >= 4, "4-page PDF must produce at least 4 pgvector chunks");
+      assert.equal(syllabusIngested.dimensions, 1024);
+
+      const syllabusAskRes = await originalFetch(`${baseUrl}/api/document/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accountAToken}` },
+        body: JSON.stringify({
+          question: "What is the grading breakdown and midterm percentage in CS-401?",
+          documents: [
+            { id: syllabusIngested.id, name: "CS401_Syllabus.pdf", storedInPgVector: true },
+          ],
+        }),
+      });
+      assert.equal(syllabusAskRes.status, 200);
+      const syllabusAskJson = (await syllabusAskRes.json()) as {
+        confidence: string;
+        answer: string;
+        citations: Array<{ documentName: string; pageNumber?: number | null }>;
+      };
+      assert.equal(syllabusAskJson.confidence, "High");
+      assert.match(syllabusAskJson.answer, /30 percent/);
+      assert.equal(syllabusAskJson.citations[0]?.pageNumber, 2);
+
+      // B3. Unsupported / genuinely irrelevant question against 4-page syllabus -> honest Not Found
+      const syllabusIrrelevantRes = await originalFetch(`${baseUrl}/api/document/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accountAToken}` },
+        body: JSON.stringify({
+          question: "What is the boiling point of liquid helium on Jupiter?",
+          documents: [
+            { id: syllabusIngested.id, name: "CS401_Syllabus.pdf", storedInPgVector: true },
+          ],
+        }),
+      });
+      assert.equal(syllabusIrrelevantRes.status, 200);
+      const syllabusIrrelevant = (await syllabusIrrelevantRes.json()) as {
+        confidence: string;
+        citations: unknown[];
+      };
+      assert.equal(syllabusIrrelevant.confidence, "Not Found");
+      assert.equal(syllabusIrrelevant.citations.length, 0);
+
+      // C. Error distinction checks
+      // C1. Empty pgvector retrieval caused by session/account mismatch -> 422 DOCUMENT_SESSION_MISMATCH
+      const mismatchRes = await originalFetch(`${baseUrl}/api/document/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accountBToken}` },
+        body: JSON.stringify({
+          question: "What is the grading breakdown?",
+          documents: [
+            { id: syllabusIngested.id, name: "CS401_Syllabus.pdf", storedInPgVector: true },
+          ],
+        }),
+      });
+      assert.equal(mismatchRes.status, 422);
+      const mismatchJson = (await mismatchRes.json()) as { code: string };
+      assert.equal(mismatchJson.code, "DOCUMENT_SESSION_MISMATCH");
+
+      // C2. Session doc missing contentText -> 422 DOCUMENT_CONTENT_MISSING
+      const missingContentRes = await originalFetch(`${baseUrl}/api/document/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accountAToken}` },
+        body: JSON.stringify({
+          question: "What is the grading breakdown?",
+          documents: [
+            { id: "broken-session-doc", name: "CS401_Syllabus.pdf", storedInPgVector: false },
+          ],
+        }),
+      });
+      assert.equal(missingContentRes.status, 422);
+      const missingContentJson = (await missingContentRes.json()) as { code: string };
+      assert.equal(missingContentJson.code, "DOCUMENT_CONTENT_MISSING");
+
+      // Clean up test documents created in this regression test
+      assert.equal(
+        (
+          await originalFetch(`${baseUrl}/api/documents/${orionIngested.id}`, {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${accountAToken}` },
+          })
+        ).status,
+        200
+      );
+      assert.equal(
+        (
+          await originalFetch(`${baseUrl}/api/documents/${syllabusIngested.id}`, {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${accountAToken}` },
+          })
+        ).status,
+        200
+      );
     });
 
     await test("Strict multi-account & guest isolation prevents cross-user reads, search, reprocess, and deletes", async () => {

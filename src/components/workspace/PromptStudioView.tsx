@@ -1,18 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  ChevronDown,
   Columns2,
   Copy,
   Eye,
   Play,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Square,
   Terminal,
   Trash2,
   X,
 } from "lucide-react";
-import { BrandMark } from "../BrandMark";
 import { EmptyState } from "../EmptyState";
 import { BrandedLoader } from "../MotionPrimitives";
 import { MarkdownRenderer } from "../MarkdownRenderer";
@@ -62,6 +63,34 @@ const DEFAULT_VAR_VALUES: Record<string, string> = {
     "Streaming chat is fast, and we need shared prompt templates across our analyst team before expanding seats.",
 };
 
+const STRATEGY_CARDS: Array<{
+  id: "zero-shot" | "few-shot" | "structured";
+  label: string;
+  hint: string;
+}> = [
+  {
+    id: "zero-shot",
+    label: "Zero-shot",
+    hint: "Direct prompt without examples",
+  },
+  {
+    id: "few-shot",
+    label: "Few-shot",
+    hint: "Guide tone with sample pairs",
+  },
+  {
+    id: "structured",
+    label: "Structured",
+    hint: "System role & variable rules",
+  },
+];
+
+const StepBadge: React.FC<{ step: number }> = ({ step }) => (
+  <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-primary-container text-brand-indigo ws-meta font-semibold tabular-nums shrink-0">
+    {step}
+  </span>
+);
+
 export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
   templates,
   pendingPrompt,
@@ -92,6 +121,13 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
     DEFAULT_VAR_VALUES
   );
   const [previewCompiled, setPreviewCompiled] = useState(false);
+
+  // Collapsible advanced configuration sections
+  const [instructionsOpen, setInstructionsOpen] = useState(
+    Boolean(templates[0]?.promptingMode === "few-shot")
+  );
+  const [outputConfigOpen, setOutputConfigOpen] = useState(false);
+
   const [running, setRunning] = useState(false);
   const [currentRun, setCurrentRun] = useState<PromptRunRecord | null>(null);
   const [previousRun, setPreviousRun] = useState<PromptRunRecord | null>(null);
@@ -134,7 +170,17 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
     setUserPrompt(tpl.userPrompt);
     setOutputFormat(tpl.outputFormat);
     setThinkingLevel(tpl.thinkingLevel);
+    setInstructionsOpen(tpl.promptingMode === "few-shot");
     setErrorMsg(null);
+  };
+
+  const handleStrategyChange = (
+    mode: "zero-shot" | "few-shot" | "structured"
+  ) => {
+    setPromptingMode(mode);
+    if (mode === "few-shot") {
+      setInstructionsOpen(true);
+    }
   };
 
   const handleCancelRun = () => {
@@ -266,34 +312,59 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
     setCompareMode(false);
   };
 
+  const formatSummaryLabel =
+    outputFormat === "json"
+      ? "Structured JSON"
+      : outputFormat === "plain"
+      ? "Plain Text"
+      : "Markdown";
+
+  const tempSummaryLabel =
+    thinkingLevel === "LOW"
+      ? "Deterministic"
+      : thinkingLevel === "MEDIUM"
+      ? "Balanced"
+      : "Creative";
+
+  const instructionsSummary = [
+    systemInstruction.trim() ? "System instruction set" : "No system rule",
+    promptingMode === "few-shot"
+      ? `${fewShotExamples.length} ${
+          fewShotExamples.length === 1 ? "example" : "examples"
+        }`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-      {/* Left Template Sidebar */}
-      <aside className="lg:col-span-4 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md flex flex-col gap-gutter-md">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+      {/* Step 1: Select Prompt Template */}
+      <aside className="lg:col-span-4 bg-surface-card border border-outline rounded-2xl shadow-xs p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <BrandMark size="sm" />
-            <h2 className="font-headline text-title-lg text-primary">
-              Prompt Library
+          <div className="flex items-center gap-2.5 min-w-0">
+            <StepBadge step={1} />
+            <h2 className="ws-card-title text-primary truncate">
+              Select Prompt Template
             </h2>
           </div>
           <button
             type="button"
             onClick={resetBlankTemplate}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 whitespace-nowrap"
+            className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white ws-meta font-semibold hover:brightness-105 whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
             <span>New</span>
           </button>
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           {templates.length === 0 ? (
             <EmptyState
               compact
               icon={Terminal}
               title="No saved templates"
-              description="Create a new prompt template or save your current editor setup."
+              description="Create a new template or save your current setup."
               primaryAction={{
                 label: "New Template",
                 onClick: resetBlankTemplate,
@@ -306,26 +377,26 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
               return (
                 <div
                   key={tpl.id}
-                  className={`flex items-start gap-1.5 p-3 rounded-xl border transition-all duration-150 ${
+                  className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border transition-all duration-150 ${
                     active
-                      ? "bg-primary-container/60 border-brand-indigo text-primary"
+                      ? "bg-primary-container/65 border-brand-indigo text-primary"
                       : "bg-surface-card border-outline hover:bg-surface-hover text-on-surface"
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => selectTemplate(tpl)}
-                    className="flex-1 min-w-0 text-left"
+                    className="flex-1 min-w-0 text-left flex flex-col gap-0.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-title text-title-md truncate">
+                      <span className="ws-body-sm font-semibold truncate">
                         {tpl.name}
                       </span>
-                      <span className="font-label text-label-sm text-on-surface-muted capitalize shrink-0">
+                      <span className="ws-meta text-brand-indigo capitalize shrink-0">
                         {tpl.promptingMode}
                       </span>
                     </div>
-                    <p className="font-body text-body-md text-on-surface-muted mt-0.5 line-clamp-2">
+                    <p className="ws-meta text-on-surface-muted truncate">
                       {tpl.description}
                     </p>
                   </button>
@@ -334,7 +405,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                       type="button"
                       aria-label={`Delete ${tpl.name}`}
                       onClick={() => onDeleteTemplate(tpl.id)}
-                      className="p-1 rounded-lg text-on-surface-muted hover:text-error shrink-0"
+                      className="p-1.5 rounded-lg text-on-surface-muted hover:text-error shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -346,176 +417,216 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
         </div>
       </aside>
 
-      {/* Right Editor & Output */}
-      <section className="lg:col-span-8 flex flex-col gap-gutter-lg min-w-0">
-        <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Right Workflow Steps 2 - 7 */}
+      <section className="lg:col-span-8 flex flex-col gap-5 min-w-0">
+        {/* Builder Card (Steps 2 - 6) */}
+        <div className="bg-surface-card border border-outline rounded-2xl shadow-xs p-5 sm:p-6 flex flex-col gap-5">
+          {/* Template Title + Quick Top Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-outline">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               aria-label="Template name"
-              className="font-headline text-title-lg text-primary bg-transparent border-b border-transparent focus:border-brand-indigo focus:outline-none flex-1 min-w-[180px]"
+              className="ws-section-title text-primary bg-transparent border-b border-transparent focus:border-brand-indigo focus:outline-none flex-1 min-w-[180px]"
             />
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleSaveAsTemplate}
-                className="px-3 py-1.5 rounded-xl border border-outline bg-surface-card font-label text-label-md text-on-surface hover:bg-surface-hover whitespace-nowrap"
+                className="inline-flex items-center h-9 px-3.5 rounded-xl border border-outline bg-surface-card ws-label text-on-surface hover:bg-surface-hover whitespace-nowrap transition-colors"
               >
-                {savedNotice ? "Saved to Library" : "Save Template"}
+                {savedNotice ? "Saved" : "Save Template"}
               </button>
-              {running && (
-                <button
-                  type="button"
-                  onClick={handleCancelRun}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline bg-surface-card font-label text-label-md text-on-surface hover:bg-surface-hover whitespace-nowrap"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Cancel</span>
-                </button>
-              )}
               <button
                 type="button"
                 disabled={running}
                 onClick={() => void handleRun()}
-                className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white ws-btn-text font-semibold hover:brightness-105 disabled:opacity-50 whitespace-nowrap transition-all"
               >
-                <Play className="w-4 h-4" />
+                <Play className="w-3.5 h-3.5" />
                 <span>{running ? "Running..." : "Run Prompt"}</span>
               </button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline">
-            <span className="font-label text-label-md text-on-surface-muted">
-              Prompting Strategy
-            </span>
-            <div className="flex flex-wrap items-center gap-1 bg-surface border border-outline rounded-xl p-1">
-              {(
-                [
-                  { id: "zero-shot", label: "Zero-shot" },
-                  { id: "few-shot", label: "Few-shot" },
-                  { id: "structured", label: "Structured" },
-                ] as const
-              ).map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => setPromptingMode(mode.id)}
-                  className={`px-3 py-1 rounded-lg font-label text-label-md transition-colors whitespace-nowrap ${
-                    promptingMode === mode.id
-                      ? "bg-[#0B1020] text-white"
-                      : "text-on-surface-muted hover:text-on-surface"
-                  }`}
-                >
-                  {mode.label}
-                </button>
-              ))}
+          {/* Step 2: Choose Prompting Strategy */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <StepBadge step={2} />
+              <h3 className="ws-card-title text-primary">
+                Choose Prompting Strategy
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {STRATEGY_CARDS.map((mode) => {
+                const selected = promptingMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => handleStrategyChange(mode.id)}
+                    className={`p-3 rounded-xl border text-left transition-all duration-150 ${
+                      selected
+                        ? "bg-[#0B1020] text-white border-[#0B1020] shadow-xs"
+                        : "bg-surface border-outline text-on-surface hover:bg-surface-hover hover:border-brand-indigo/40"
+                    }`}
+                  >
+                    <div className="ws-body-sm font-semibold">{mode.label}</div>
+                    <div
+                      className={`ws-meta mt-0.5 ${
+                        selected ? "text-slate-300" : "text-on-surface-muted"
+                      }`}
+                    >
+                      {mode.hint}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-md text-on-surface-muted">
-              System Instruction
-            </span>
-            <textarea
-              rows={2}
-              value={systemInstruction}
-              onChange={(e) => setSystemInstruction(e.target.value)}
-              placeholder="Define role, tone, constraints, and output rules..."
-              className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
-            />
-          </label>
-
-          {promptingMode === "few-shot" && (
-            <div className="p-gutter-md rounded-xl bg-surface border border-outline flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-title text-title-md text-primary">
-                  Few-Shot Demonstrations
+          {/* Step 3: Configure Instructions and Examples (Collapsible) */}
+          <div className="rounded-xl border border-outline bg-surface/60 overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={instructionsOpen}
+              onClick={() => setInstructionsOpen((o) => !o)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-hover/50 transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <StepBadge step={3} />
+                <span className="ws-card-title text-primary truncate">
+                  Configure Instructions and Examples
                 </span>
-                <button
-                  type="button"
-                  onClick={addFewShotPair}
-                  className="inline-flex items-center gap-1 font-label text-label-md text-brand-indigo hover:underline"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add example</span>
-                </button>
               </div>
-              {fewShotExamples.length === 0 ? (
-                <p className="font-body text-body-md text-on-surface-muted">
-                  Add input/output example pairs to guide the model&apos;s
-                  output pattern.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2.5">
-                  {fewShotExamples.map((ex, idx) => (
-                    <div
-                      key={ex.id}
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-surface-card border border-outline relative"
-                    >
-                      <input
-                        type="text"
-                        placeholder={`Example ${idx + 1} input...`}
-                        value={ex.input}
-                        onChange={(e) =>
-                          setFewShotExamples((prev) =>
-                            prev.map((item) =>
-                              item.id === ex.id
-                                ? { ...item, input: e.target.value }
-                                : item
-                            )
-                          )
-                        }
-                        className="rounded-lg bg-surface border border-outline px-2.5 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          placeholder="Expected output..."
-                          value={ex.output}
-                          onChange={(e) =>
-                            setFewShotExamples((prev) =>
-                              prev.map((item) =>
-                                item.id === ex.id
-                                  ? { ...item, output: e.target.value }
-                                  : item
-                              )
-                            )
-                          }
-                          className="flex-1 min-w-0 rounded-lg bg-surface border border-outline px-2.5 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          aria-label="Remove example"
-                          onClick={() =>
-                            setFewShotExamples((prev) =>
-                              prev.filter((item) => item.id !== ex.id)
-                            )
-                          }
-                          className="p-1 text-on-surface-muted hover:text-error"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="hidden sm:inline ws-meta text-on-surface-muted">
+                  {instructionsSummary}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-on-surface-muted transition-transform duration-150 ${
+                    instructionsOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </div>
+            </button>
 
-          <div className="flex flex-col gap-1.5">
+            {instructionsOpen && (
+              <div className="px-4 pb-4 pt-2 border-t border-outline flex flex-col gap-4 bg-surface-card">
+                <label className="flex flex-col gap-1.5">
+                  <span className="ws-label text-on-surface">
+                    System Instructions
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={systemInstruction}
+                    onChange={(e) => setSystemInstruction(e.target.value)}
+                    placeholder="Define role, tone, constraints, and rules..."
+                    className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2.5 ws-body-sm text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
+                  />
+                </label>
+
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="ws-label text-on-surface">
+                      Few-Shot Demonstrations
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (promptingMode !== "few-shot") {
+                          setPromptingMode("few-shot");
+                        }
+                        addFewShotPair();
+                      }}
+                      className="inline-flex items-center gap-1 ws-meta text-brand-indigo hover:underline"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add example</span>
+                    </button>
+                  </div>
+
+                  {fewShotExamples.length === 0 ? (
+                    <p className="ws-meta text-on-surface-muted">
+                      {promptingMode === "few-shot"
+                        ? "Add input/output pairs to demonstrate the expected response pattern."
+                        : "Optional: switch to Few-shot or click Add example to provide input/output examples."}
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {fewShotExamples.map((ex, idx) => (
+                        <div
+                          key={ex.id}
+                          className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-surface border border-outline"
+                        >
+                          <input
+                            type="text"
+                            placeholder={`Example ${idx + 1} input`}
+                            value={ex.input}
+                            onChange={(e) =>
+                              setFewShotExamples((prev) =>
+                                prev.map((item) =>
+                                  item.id === ex.id
+                                    ? { ...item, input: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                            className="h-9 rounded-lg bg-surface-card border border-outline px-3 ws-body-sm text-on-surface focus:border-brand-indigo focus:outline-none"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="Expected output"
+                              value={ex.output}
+                              onChange={(e) =>
+                                setFewShotExamples((prev) =>
+                                  prev.map((item) =>
+                                    item.id === ex.id
+                                      ? { ...item, output: e.target.value }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="flex-1 min-w-0 h-9 rounded-lg bg-surface-card border border-outline px-3 ws-body-sm text-on-surface focus:border-brand-indigo focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              aria-label="Remove example"
+                              onClick={() =>
+                                setFewShotExamples((prev) =>
+                                  prev.filter((item) => item.id !== ex.id)
+                                )
+                              }
+                              className="p-1.5 rounded-lg text-on-surface-muted hover:text-error"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Step 4: Enter User Prompt and Variables */}
+          <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-label text-label-md text-on-surface-muted">
-                User Prompt Template (use {"{{variable}}"} for dynamic inputs)
-              </span>
+              <div className="flex items-center gap-2.5">
+                <StepBadge step={4} />
+                <h3 className="ws-card-title text-primary">
+                  Enter User Prompt and Variables
+                </h3>
+              </div>
               {detectedVars.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setPreviewCompiled((v) => !v)}
-                  className={`inline-flex items-center gap-1 font-label text-label-sm px-2.5 py-1 rounded-lg border transition-colors ${
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border ws-meta transition-colors ${
                     previewCompiled
                       ? "bg-primary-container border-brand-indigo text-primary"
                       : "bg-surface border-outline text-on-surface-muted hover:text-primary"
@@ -528,8 +639,9 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                 </button>
               )}
             </div>
+
             {previewCompiled ? (
-              <div className="w-full rounded-xl bg-surface border border-brand-indigo/30 px-3.5 py-2.5 font-mono text-mono-md text-on-surface whitespace-pre-wrap leading-relaxed min-h-[144px]">
+              <div className="w-full rounded-xl bg-surface border border-brand-indigo/30 px-4 py-3 font-mono text-mono-md text-on-surface whitespace-pre-wrap leading-relaxed min-h-[144px]">
                 {compiledPreviewText}
               </div>
             ) : (
@@ -537,83 +649,113 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                 rows={6}
                 value={userPrompt}
                 onChange={(e) => setUserPrompt(e.target.value)}
-                placeholder="Write your prompt template..."
-                className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2.5 font-mono text-mono-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
+                placeholder="Write your prompt here. Use {{variable_name}} for dynamic inputs..."
+                className="w-full rounded-xl bg-surface border border-outline px-4 py-3 font-mono text-mono-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
               />
+            )}
+
+            {detectedVars.length > 0 && (
+              <div className="p-4 rounded-xl bg-surface border border-outline flex flex-col gap-3">
+                <span className="ws-label text-primary">
+                  Template Variables ({detectedVars.length})
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {detectedVars.map((v) => (
+                    <label key={v} className="flex flex-col gap-1">
+                      <span className="font-mono text-mono-sm text-brand-indigo">
+                        {v}
+                      </span>
+                      <input
+                        type="text"
+                        value={varValues[v] || ""}
+                        onChange={(e) =>
+                          setVarValues((prev) => ({
+                            ...prev,
+                            [v]: e.target.value,
+                          }))
+                        }
+                        placeholder={`Value for ${v}`}
+                        className="h-9 rounded-xl bg-surface-card border border-outline px-3 ws-body-sm text-on-surface focus:border-brand-indigo focus:outline-none"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
-          {detectedVars.length > 0 && (
-            <div className="p-gutter-md rounded-xl bg-surface border border-outline flex flex-col gap-3">
-              <span className="font-title text-title-md text-primary">
-                Template Variables
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {detectedVars.map((v) => (
-                  <label key={v} className="flex flex-col gap-1">
-                    <span className="font-mono text-mono-sm text-brand-indigo">
-                      {v}
-                    </span>
-                    <input
-                      type="text"
-                      value={varValues[v] || ""}
-                      onChange={(e) =>
-                        setVarValues((prev) => ({
-                          ...prev,
-                          [v]: e.target.value,
-                        }))
-                      }
-                      placeholder={`Enter ${v}...`}
-                      className="rounded-xl bg-surface-card border border-outline px-3 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
-                    />
-                  </label>
-                ))}
+          {/* Step 5: Configure Output Format (Collapsible) */}
+          <div className="rounded-xl border border-outline bg-surface/60 overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={outputConfigOpen}
+              onClick={() => setOutputConfigOpen((o) => !o)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-hover/50 transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <StepBadge step={5} />
+                <span className="ws-card-title text-primary truncate">
+                  Configure Output Format
+                </span>
               </div>
-            </div>
-          )}
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1.5 ws-meta text-on-surface-muted">
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>
+                    {formatSummaryLabel} · {tempSummaryLabel}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-on-surface-muted transition-transform duration-150 ${
+                    outputConfigOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </div>
+            </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md text-on-surface-muted">
-                Output format
-              </span>
-              <select
-                value={outputFormat}
-                onChange={(e) =>
-                  setOutputFormat(
-                    e.target.value as "markdown" | "json" | "plain"
-                  )
-                }
-                className="rounded-xl bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
-              >
-                <option value="markdown">Markdown</option>
-                <option value="json">Structured JSON</option>
-                <option value="plain">Plain Text</option>
-              </select>
-            </label>
+            {outputConfigOpen && (
+              <div className="px-4 pb-4 pt-3 border-t border-outline grid grid-cols-1 sm:grid-cols-2 gap-4 bg-surface-card">
+                <label className="flex flex-col gap-1.5">
+                  <span className="ws-label text-on-surface">Output format</span>
+                  <select
+                    value={outputFormat}
+                    onChange={(e) =>
+                      setOutputFormat(
+                        e.target.value as "markdown" | "json" | "plain"
+                      )
+                    }
+                    className="h-10 rounded-xl bg-surface border border-outline px-3.5 ws-body-sm font-medium text-on-surface focus:border-brand-indigo focus:outline-none"
+                  >
+                    <option value="markdown">Markdown</option>
+                    <option value="json">Structured JSON</option>
+                    <option value="plain">Plain Text</option>
+                  </select>
+                </label>
 
-            <label className="flex flex-col gap-1">
-              <span className="font-label text-label-md text-on-surface-muted">
-                Temperature profile
-              </span>
-              <select
-                value={thinkingLevel}
-                onChange={(e) =>
-                  setThinkingLevel(e.target.value as ThinkingDepth)
-                }
-                className="rounded-xl bg-surface border border-outline px-3 py-2 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
-              >
-                <option value="LOW">Deterministic (Low temp)</option>
-                <option value="MEDIUM">Balanced</option>
-                <option value="HIGH">Creative (Higher temp)</option>
-              </select>
-            </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="ws-label text-on-surface">
+                    Temperature profile
+                  </span>
+                  <select
+                    value={thinkingLevel}
+                    onChange={(e) =>
+                      setThinkingLevel(e.target.value as ThinkingDepth)
+                    }
+                    className="h-10 rounded-xl bg-surface border border-outline px-3.5 ws-body-sm font-medium text-on-surface focus:border-brand-indigo focus:outline-none"
+                  >
+                    <option value="LOW">Deterministic (Low temp)</option>
+                    <option value="MEDIUM">Balanced</option>
+                    <option value="HIGH">Creative (Higher temp)</option>
+                  </select>
+                </label>
+              </div>
+            )}
           </div>
 
           {errorMsg && (
             <div
               role="alert"
-              className="px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex flex-wrap items-center justify-between gap-2"
+              className="px-4 py-3 rounded-xl bg-error-container text-on-error-container ws-body-sm flex flex-wrap items-center justify-between gap-2"
             >
               <span className="flex-1 min-w-[200px]">{errorMsg}</span>
               <div className="flex items-center gap-2">
@@ -621,7 +763,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleRun()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary font-label text-label-sm hover:bg-surface"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary ws-meta hover:bg-surface"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Retry</span>
@@ -638,15 +780,55 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
               </div>
             </div>
           )}
+
+          {/* Step 6: Run Prompt */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-outline">
+            <div className="flex items-center gap-2.5">
+              <StepBadge step={6} />
+              <span className="ws-card-title text-primary">Run Prompt</span>
+              <span className="hidden sm:inline ws-meta text-on-surface-muted">
+                · Ready to execute
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={handleSaveAsTemplate}
+                className="inline-flex items-center h-10 px-4 rounded-xl border border-outline bg-surface-card ws-btn-text text-on-surface hover:bg-surface-hover whitespace-nowrap transition-colors"
+              >
+                {savedNotice ? "Saved to Library" : "Save Template"}
+              </button>
+              {running && (
+                <button
+                  type="button"
+                  onClick={handleCancelRun}
+                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-outline bg-surface-card ws-btn-text text-on-surface hover:bg-surface-hover whitespace-nowrap"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Cancel</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => void handleRun()}
+                className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white ws-btn-text font-semibold shadow-xs hover:brightness-105 disabled:opacity-50 whitespace-nowrap transition-all"
+              >
+                <Play className="w-4 h-4" />
+                <span>{running ? "Running..." : "Run Prompt"}</span>
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Output Panel */}
-        <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-brand-indigo" />
-              <h3 className="font-headline text-title-lg text-primary">
-                Prompt Output
+        {/* Step 7: View Prompt Output */}
+        <div className="bg-surface-card border border-outline rounded-2xl shadow-xs p-5 sm:p-6 flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-outline">
+            <div className="flex items-center gap-2.5">
+              <StepBadge step={7} />
+              <h3 className="ws-section-title text-primary">
+                View Prompt Output
               </h3>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -665,7 +847,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setCompareMode((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-label text-label-sm transition-colors ${
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border ws-meta transition-colors ${
                     compareMode
                       ? "bg-primary-container border-brand-indigo text-primary"
                       : "bg-surface border-outline text-on-surface-muted hover:text-primary"
@@ -685,16 +867,16 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                     setCopied(true);
                     setTimeout(() => setCopied(false), 1600);
                   }}
-                  className="inline-flex items-center gap-1 font-label text-label-md text-on-surface-muted hover:text-primary"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-outline ws-meta text-on-surface-muted hover:text-primary hover:bg-surface-hover transition-colors"
                 >
                   {copied ? (
                     <>
-                      <Check className="w-4 h-4 text-success" />
+                      <Check className="w-3.5 h-3.5 text-success" />
                       <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-4 h-4" />
+                      <Copy className="w-3.5 h-3.5" />
                       <span>Copy</span>
                     </>
                   )}
@@ -704,14 +886,14 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
           </div>
 
           {running ? (
-            <BrandedLoader label="Executing prompt via Groq..." />
+            <BrandedLoader label="Executing prompt..." />
           ) : currentRun?.output ? (
             compareMode && previousRun ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-outline bg-surface p-3.5 flex flex-col gap-2 min-w-0">
+                <div className="rounded-xl border border-outline bg-surface p-4 flex flex-col gap-2.5 min-w-0">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-outline">
-                    <span className="font-label text-label-sm text-on-surface-muted">
-                      Previous Run · {previousRun.promptingMode}
+                    <span className="ws-meta text-on-surface-muted">
+                      Previous · {previousRun.promptingMode}
                     </span>
                     {previousRun.latencyMs !== null && (
                       <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
@@ -720,7 +902,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                     )}
                   </div>
                   {outputFormat === "json" ? (
-                    <pre className="p-3 rounded-xl bg-[#0B1020] text-white font-mono text-mono-sm overflow-x-auto leading-relaxed">
+                    <pre className="p-3.5 rounded-xl bg-[#0B1020] text-white font-mono text-mono-sm overflow-x-auto leading-relaxed">
                       <code>{previousRun.output}</code>
                     </pre>
                   ) : (
@@ -728,10 +910,10 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                   )}
                 </div>
 
-                <div className="rounded-xl border border-brand-indigo/35 bg-surface-card p-3.5 flex flex-col gap-2 min-w-0">
+                <div className="rounded-xl border border-brand-indigo/35 bg-surface-card p-4 flex flex-col gap-2.5 min-w-0">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-outline">
-                    <span className="font-label text-label-sm text-brand-indigo font-semibold">
-                      Latest Run · {currentRun.promptingMode}
+                    <span className="ws-meta text-brand-indigo font-semibold">
+                      Latest · {currentRun.promptingMode}
                     </span>
                     {currentRun.latencyMs !== null && (
                       <span className="font-mono text-mono-sm text-brand-indigo tabular-nums">
@@ -740,7 +922,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                     )}
                   </div>
                   {outputFormat === "json" ? (
-                    <pre className="p-3 rounded-xl bg-[#0B1020] text-white font-mono text-mono-sm overflow-x-auto leading-relaxed">
+                    <pre className="p-3.5 rounded-xl bg-[#0B1020] text-white font-mono text-mono-sm overflow-x-auto leading-relaxed">
                       <code>{currentRun.output}</code>
                     </pre>
                   ) : (
@@ -753,14 +935,16 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                 <code>{currentRun.output}</code>
               </pre>
             ) : (
-              <MarkdownRenderer content={currentRun.output} />
+              <div className="p-1">
+                <MarkdownRenderer content={currentRun.output} />
+              </div>
             )
           ) : (
             <EmptyState
               compact
               icon={Terminal}
               title="Ready to execute your prompt"
-              description="Configure your system instructions, variables, and temperature above, then click Run Prompt. Run twice to compare versions side by side."
+              description="Complete steps 1–5 above and click Run Prompt. Execute twice to compare outputs side by side."
               primaryAction={{
                 label: "Run Prompt",
                 onClick: () => void handleRun(),

@@ -226,6 +226,7 @@ function activateInMemoryFallback(reason: string) {
 }
 
 export function isDatabaseConfigured(): boolean {
+  if (useInMemoryStore) return true;
   const url = process.env.DATABASE_URL?.trim();
   if (!url) return false;
   if (isPlaceholderDatabaseUrl(url) && isProductionDeployment()) return false;
@@ -1037,14 +1038,56 @@ export async function searchSimilarChunks(params: {
     [vectorLiteral, params.ownerId, params.documentIds, limit]
   );
 
-  return res.rows.map((r) => ({
-    documentId: r.document_id,
-    documentName: r.document_name,
-    chunkIndex: r.chunk_index,
-    pageNumber: r.page_number,
-    content: r.content,
-    similarity: Number(r.similarity),
-  }));
+  return res.rows.map((r) => {
+    const sim = Number(r.similarity);
+    return {
+      documentId: r.document_id,
+      documentName: r.document_name,
+      chunkIndex: r.chunk_index,
+      pageNumber: r.page_number,
+      content: r.content,
+      similarity: Number.isFinite(sim) ? sim : 0,
+    };
+  });
+}
+
+export async function getDocumentChunkStatus(
+  ownerId: string,
+  documentIds: string[]
+): Promise<{ ownedCount: number; chunkCount: number }> {
+  await ensureVectorSchema();
+  if (documentIds.length === 0) {
+    return { ownedCount: 0, chunkCount: 0 };
+  }
+
+  if (useInMemoryStore) {
+    const ownedDocs = documentIds.filter((id) => {
+      const doc = memDocuments.get(id);
+      return Boolean(doc && doc.ownerId === ownerId);
+    });
+    const ownedSet = new Set(ownedDocs);
+    const chunkCount = memChunks.filter(
+      (c) => c.ownerId === ownerId && ownedSet.has(c.documentId)
+    ).length;
+    return { ownedCount: ownedDocs.length, chunkCount };
+  }
+
+  const pool = getPool();
+  const res = await pool.query<{ owned_count: string; chunk_count: string }>(
+    `SELECT
+       COUNT(DISTINCT d.id)::text AS owned_count,
+       COUNT(dc.id)::text AS chunk_count
+     FROM documents d
+     LEFT JOIN document_chunks dc ON dc.document_id = d.id
+     WHERE d.owner_id = $1
+       AND d.id = ANY($2::text[])`,
+    [ownerId, documentIds]
+  );
+
+  return {
+    ownedCount: Number(res.rows[0]?.owned_count || 0),
+    chunkCount: Number(res.rows[0]?.chunk_count || 0),
+  };
 }
 
 export async function listStoredDocuments(ownerId: string): Promise<

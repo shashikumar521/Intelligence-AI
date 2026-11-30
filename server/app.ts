@@ -44,6 +44,7 @@ import {
   deleteSummaryById,
   findWorkspaceUserByEmail,
   findWorkspaceUserById,
+  getDocumentChunkStatus,
   getStoredDocumentForOwner,
   getWorkspaceInsights,
   insertAnalysis,
@@ -196,6 +197,116 @@ function parseJsonSafe<T>(raw: string, fallback: T): T {
     }
     return fallback;
   }
+}
+
+const RAG_STOP_WORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+  "have", "has", "had", "what", "when", "where", "which", "who", "whom", "whose",
+  "why", "how", "about", "into", "through", "during", "before", "after", "above",
+  "below", "between", "does", "did", "can", "could", "should", "would", "will",
+  "there", "their", "they", "them", "these", "those", "your", "you", "our",
+  "document", "documents", "file", "files", "page", "pages", "pdf", "text",
+  "explain", "describe", "tell", "give", "list", "show", "find", "state",
+]);
+
+function extractQueryKeywords(query: string): string[] {
+  const tokens = query
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !RAG_STOP_WORDS.has(t));
+  return Array.from(new Set(tokens));
+}
+
+function countKeywordHits(text: string, keywords: string[]): number {
+  if (keywords.length === 0) return 0;
+  const lower = text.toLowerCase();
+  let hits = 0;
+  for (const kw of keywords) {
+    if (lower.includes(kw)) hits += 1;
+  }
+  return hits;
+}
+
+function normalizeWhitespace(value: string): string {
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function normalizeCitationDocName(name: string): string {
+  return name
+    .trim()
+    .replace(/\s*\(page\s+\d+\)\s*$/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+function selectSessionDocumentChunks(params: {
+  documents: Array<{
+    name: string;
+    fileType?: string;
+    contentText: string;
+  }>;
+  question: string;
+  maxChunks?: number;
+}): Array<{
+  documentName: string;
+  pageNumber: number | null;
+  chunkIndex: number;
+  content: string;
+  score: number;
+}> {
+  const maxChunks = params.maxChunks ?? 10;
+  const keywords = extractQueryKeywords(params.question);
+  const allChunks: Array<{
+    documentName: string;
+    pageNumber: number | null;
+    chunkIndex: number;
+    content: string;
+    score: number;
+  }> = [];
+
+  for (const doc of params.documents) {
+    const inferredType =
+      doc.fileType ||
+      (doc.name.toLowerCase().endsWith(".pdf") || /^\[Page \d+\]/m.test(doc.contentText)
+        ? "pdf"
+        : "text");
+    const pages = splitStoredTextIntoPages(doc.contentText, inferredType);
+    const chunks = chunkExtractedPages(pages);
+    chunks.forEach((chunk, idx) => {
+      const hits = countKeywordHits(chunk.content, keywords);
+      allChunks.push({
+        documentName: doc.name,
+        pageNumber: chunk.pageNumber,
+        chunkIndex: idx,
+        content: chunk.content,
+        score: hits,
+      });
+    });
+  }
+
+  if (allChunks.length <= maxChunks) {
+    return allChunks;
+  }
+
+  // Prefer chunks with keyword hits, preserving document/page diversity
+  const scored = [...allChunks].sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.chunkIndex - b.chunkIndex;
+  });
+
+  if (scored[0] && scored[0].score > 0) {
+    return scored.slice(0, maxChunks);
+  }
+
+  // Broad queries (e.g. "summarize key findings"): sample evenly across all chunks/pages
+  const picked: typeof allChunks = [];
+  const step = allChunks.length / maxChunks;
+  for (let i = 0; i < maxChunks; i++) {
+    const idx = Math.min(allChunks.length - 1, Math.floor(i * step));
+    picked.push(allChunks[idx]);
+  }
+  return picked;
 }
 
 function runSingleFileUpload(req: Request, res: Response): Promise<Express.Multer.File | undefined> {
@@ -1012,6 +1123,8 @@ export function createApiApp(): express.Express {
         const byteLen = buffer
           ? buffer.length
           : Buffer.byteLength(parsed.fullText, "utf8");
+        const wordCount = parsed.fullText.split(/\s+/).filter(Boolean).length;
+        const chunkEstimate = chunkExtractedPages(parsed.pages).length;
 
         res.json({
           name: fileName.trim(),
@@ -1019,9 +1132,11 @@ export function createApiApp(): express.Express {
           mimeType: parsed.mimeType,
           fileType: parsed.fileType,
           pageCount: parsed.pageCount,
+          wordCount,
           text: parsed.fullText,
+          contentText: parsed.fullText,
           previewExcerpt: parsed.previewExcerpt,
-          chunkEstimate: chunkExtractedPages(parsed.pages).length,
+          chunkEstimate,
         });
       } catch (err) {
         handleRouteError(res, err, "documents:extract");
@@ -1081,12 +1196,14 @@ export function createApiApp(): express.Express {
           return;
         }
 
-        const missingIngest = getMissingForGroup([
+        const missingIngest: string[] = getMissingForGroup([
           "CLOUDFLARE_ACCOUNT_ID",
           "CLOUDFLARE_API_TOKEN",
           "CLOUDFLARE_EMBEDDING_MODEL",
-          "DATABASE_URL",
         ]);
+        if (!isDatabaseConfigured()) {
+          missingIngest.push("DATABASE_URL");
+        }
         if (missingIngest.length > 0) {
           res.status(503).json({
             error: `Document indexing configuration error: missing server environment variable(s) ${missingIngest.join(
@@ -1195,12 +1312,14 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const missingIngest = getMissingForGroup([
+      const missingIngest: string[] = getMissingForGroup([
         "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_API_TOKEN",
         "CLOUDFLARE_EMBEDDING_MODEL",
-        "DATABASE_URL",
       ]);
+      if (!isDatabaseConfigured()) {
+        missingIngest.push("DATABASE_URL");
+      }
       if (missingIngest.length > 0) {
         res.status(503).json({
           error: `Document reprocessing configuration error: missing server environment variable(s) ${missingIngest.join(
@@ -1315,15 +1434,16 @@ export function createApiApp(): express.Express {
     "/api/document/ask",
     requireAuth,
     async (req: AuthenticatedRequest, res: Response) => {
-      const { question, documents } = req.body as {
-        question?: string;
-        documents?: Array<{
-          id: string;
-          name: string;
-          contentText?: string;
-          storedInPgVector?: boolean;
-        }>;
-      };
+        const { question, documents } = req.body as {
+          question?: string;
+          documents?: Array<{
+            id: string;
+            name: string;
+            fileType?: string;
+            contentText?: string;
+            storedInPgVector?: boolean;
+          }>;
+        };
 
       if (!question?.trim()) {
         res.status(400).json({ error: "Please enter a question." });
@@ -1357,20 +1477,62 @@ export function createApiApp(): express.Express {
           .filter((d) => d.storedInPgVector)
           .map((d) => d.id);
 
+        const missingLocalContentDocs = documents.filter(
+          (d) => !d.storedInPgVector && !d.contentText?.trim()
+        );
+
+        let hadVectorChunksSearched = false;
+
         if (pgDocIds.length > 0) {
           const [queryVector] = await embedTexts([question.trim()]);
+          const vectorLimit = Math.min(16, Math.max(8, pgDocIds.length * 4));
           const matches = await searchSimilarChunks({
             ownerId: req.auth!.userId,
             queryEmbedding: queryVector,
             documentIds: pgDocIds,
-            limit: 8,
+            limit: vectorLimit,
           });
           retrievalMethod = `Cloudflare ${getEmbeddingModel()} (${EMBEDDING_DIMENSIONS}d) + pgvector`;
 
-          // Filter to meaningfully relevant chunks so irrelevant queries never fabricate support
-          const relevantMatches = matches.filter(
+          if (matches.length === 0) {
+            const chunkStatus = await getDocumentChunkStatus(
+              req.auth!.userId,
+              pgDocIds
+            );
+            if (chunkStatus.ownedCount === 0) {
+              res.status(422).json({
+                error:
+                  "The selected document(s) were not found in your current workspace session or account. Re-upload the file or sign in to the account that uploaded it.",
+                code: "DOCUMENT_SESSION_MISMATCH",
+              });
+              return;
+            }
+            if (chunkStatus.chunkCount === 0) {
+              res.status(422).json({
+                error:
+                  "The selected document(s) have 0 indexed vector chunks in the database. Click Reprocess or re-upload the document.",
+                code: "DOCUMENT_NOT_INDEXED",
+              });
+              return;
+            }
+          } else {
+            hadVectorChunksSearched = true;
+          }
+
+          const queryKeywords = extractQueryKeywords(question);
+          const minRequiredHits = queryKeywords.length >= 2 ? 2 : 1;
+
+          // Primary semantic threshold, with bounded hybrid lexical rescue for slightly lower dense scores
+          let relevantMatches = matches.filter(
             (m) => m.similarity >= MIN_RAG_SIMILARITY
           );
+          if (relevantMatches.length === 0 && queryKeywords.length > 0) {
+            relevantMatches = matches.filter(
+              (m) =>
+                m.similarity >= 0.12 &&
+                countKeywordHits(m.content, queryKeywords) >= minRequiredHits
+            );
+          }
 
           for (const m of relevantMatches) {
             retrievedSources.push({
@@ -1396,26 +1558,56 @@ export function createApiApp(): express.Express {
         }
 
         const localTextDocs = documents.filter(
-          (d) => !d.storedInPgVector && d.contentText?.trim()
+          (d): d is { id: string; name: string; fileType?: string; contentText: string; storedInPgVector?: boolean } =>
+            !d.storedInPgVector && Boolean(d.contentText?.trim())
         );
+
         if (localTextDocs.length > 0) {
-          for (const d of localTextDocs) {
+          const selectedChunks = selectSessionDocumentChunks({
+            documents: localTextDocs.map((d) => ({
+              name: d.name,
+              fileType: d.fileType,
+              contentText: d.contentText,
+            })),
+            question: question.trim(),
+            maxChunks: 10,
+          });
+
+          for (const ch of selectedChunks) {
             retrievedSources.push({
-              documentName: d.name,
-              pageNumber: null,
-              chunkIndex: 0,
-              content: d.contentText!.slice(0, 60_000),
+              documentName: ch.documentName,
+              pageNumber: ch.pageNumber,
+              chunkIndex: ch.chunkIndex,
+              content: ch.content,
             });
           }
-          const localBlock = localTextDocs
-            .map(
-              (d) =>
-                `[Source: ${d.name}]\n${d.contentText!.slice(0, 60_000)}`
-            )
+
+          const localBlock = selectedChunks
+            .map((ch) => {
+              const pageTag =
+                ch.pageNumber !== null ? ` | Page ${ch.pageNumber}` : "";
+              return `[Source: ${ch.documentName}${pageTag} | Chunk #${
+                ch.chunkIndex + 1
+              }]\n${ch.content}`;
+            })
             .join("\n\n---\n\n");
+
           retrievedContext = retrievedContext
             ? `${retrievedContext}\n\n---\n\n${localBlock}`
             : localBlock;
+        }
+
+        if (
+          !hadVectorChunksSearched &&
+          localTextDocs.length === 0 &&
+          missingLocalContentDocs.length > 0
+        ) {
+          res.status(422).json({
+            error:
+              "Extracted text is missing from the selected session document(s). Please remove and re-upload the file.",
+            code: "DOCUMENT_CONTENT_MISSING",
+          });
+          return;
         }
 
         if (!retrievedContext.trim() || retrievedSources.length === 0) {
@@ -1485,22 +1677,22 @@ Return strictly valid JSON matching this schema:
         )
           .filter((cit) => {
             if (!cit?.documentName || !cit?.excerpt?.trim()) return false;
-            return allowedDocNames.has(cit.documentName.trim().toLowerCase());
+            const normalizedName = normalizeCitationDocName(cit.documentName);
+            return allowedDocNames.has(normalizedName);
           })
           .map((cit) => {
+            const normalizedName = normalizeCitationDocName(cit.documentName!);
+            const normalizedExcerptSample = normalizeWhitespace(
+              cit.excerpt!.trim().slice(0, 60)
+            );
             const matchedSource =
               retrievedSources.find(
                 (s) =>
-                  s.documentName.toLowerCase() ===
-                    cit.documentName!.trim().toLowerCase() &&
-                  s.content
-                    .toLowerCase()
-                    .includes(cit.excerpt!.trim().slice(0, 40).toLowerCase())
+                  s.documentName.toLowerCase() === normalizedName &&
+                  normalizeWhitespace(s.content).includes(normalizedExcerptSample)
               ) ||
               retrievedSources.find(
-                (s) =>
-                  s.documentName.toLowerCase() ===
-                  cit.documentName!.trim().toLowerCase()
+                (s) => s.documentName.toLowerCase() === normalizedName
               );
 
             const pageNumber =

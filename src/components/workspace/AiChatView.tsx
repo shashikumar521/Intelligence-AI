@@ -493,9 +493,9 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   const lastMessageId = renderedMessages[renderedMessages.length - 1]?.id;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
       {/* Left Thread List (Collapsible on Mobile) */}
-      <aside className="lg:col-span-4 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md flex flex-col gap-gutter-md">
+      <aside className="lg:col-span-4 bg-surface-card border border-outline rounded-2xl shadow-xs p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -503,10 +503,8 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             aria-expanded={mobileThreadsOpen}
             className="lg:pointer-events-none flex items-center gap-2 text-left min-w-0"
           >
-            <h2 className="font-headline text-title-lg text-primary">
-              Conversations
-            </h2>
-            <span className="font-label text-label-sm text-on-surface-muted tabular-nums">
+            <h2 className="ws-card-title text-primary">Conversations</h2>
+            <span className="ws-meta text-on-surface-muted tabular-nums">
               ({conversations.length})
             </span>
             <ChevronDown
@@ -522,9 +520,9 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               onNewConversation();
               setMobileThreadsOpen(false);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white ws-meta font-semibold hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
             <span>New</span>
           </button>
         </div>
@@ -562,11 +560,13 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                     }}
                     className="flex-1 min-w-0 text-left flex flex-col gap-0.5 disabled:opacity-70"
                   >
-                    <span className="font-title text-title-md truncate">
+                    <span className="ws-body-sm font-semibold truncate">
                       {conv.title}
                     </span>
-                    <span className="font-label text-label-md text-on-surface-muted tabular-nums">
-                      {conv.messages.length} messages · {conv.updatedAt}
+                    <span className="ws-meta text-on-surface-muted tabular-nums">
+                      {conv.messages.length}{" "}
+                      {conv.messages.length === 1 ? "message" : "messages"} ·{" "}
+                      {conv.updatedAt}
                     </span>
                   </button>
                   <button
@@ -586,15 +586,15 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       </aside>
 
       {/* Main Chat Pane */}
-      <section className="lg:col-span-8 bg-surface-card border border-outline rounded-xl shadow-sm flex flex-col min-h-[540px] lg:min-h-[600px] max-h-[78vh] overflow-hidden">
-        <header className="px-gutter-md sm:px-gutter-lg py-gutter-md border-b border-outline flex flex-wrap items-center justify-between gap-3 bg-white/80">
-          <div className="flex items-center gap-3 min-w-0">
+      <section className="lg:col-span-8 bg-surface-card border border-outline rounded-2xl shadow-xs flex flex-col min-h-[520px] lg:h-[calc(100dvh-13.5rem)] max-h-[760px] overflow-hidden">
+        <header className="px-5 py-4 border-b border-outline flex flex-wrap items-center justify-between gap-3 bg-white/80">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <BrandMark size="sm" />
             <div className="flex flex-col min-w-0">
-              <h3 className="font-headline text-title-lg text-primary truncate">
+              <h2 className="ws-card-title text-primary truncate">
                 {activeConv?.title || "New Conversation"}
-              </h3>
-              <span className="font-label text-label-md text-on-surface-muted">
+              </h2>
+              <span className="ws-meta text-on-surface-muted">
                 Streaming dialogue · Reasoning depth:{" "}
                 {thinkingLevel === "LOW"
                   ? "Fast"
@@ -614,7 +614,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               value={thinkingLevel}
               disabled={streaming}
               onChange={(e) => setThinkingLevel(e.target.value as ThinkingDepth)}
-              className="rounded-xl bg-surface border border-outline px-2.5 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none disabled:opacity-60"
+              className="h-9 rounded-xl bg-surface border border-outline px-3 ws-label text-on-surface focus:border-brand-indigo focus:outline-none disabled:opacity-60"
             >
               <option value="LOW">Fast Reasoning</option>
               <option value="MEDIUM">Balanced Reasoning</option>
@@ -624,7 +624,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             <button
               type="button"
               onClick={() => setSystemPromptOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-label text-label-md transition-colors duration-150 whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border ws-label transition-colors duration-150 whitespace-nowrap ${
                 systemPromptOpen
                   ? "bg-primary-container border-brand-indigo text-primary"
                   : "bg-surface-card border-outline text-on-surface-muted hover:text-on-surface"
@@ -698,14 +698,14 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                   }`}
                 >
                   <div
-                    className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-gutter-md py-3 ${
+                    className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-4 py-3 ${
                       msg.role === "user"
-                        ? "bg-[#0B1020] text-white rounded-br-sm shadow-sm"
+                        ? "bg-[#0B1020] text-white rounded-br-sm shadow-xs"
                         : "bg-surface border border-outline text-on-surface rounded-bl-sm"
                     }`}
                   >
                     {msg.role === "user" ? (
-                      <p className="font-body text-body-md whitespace-pre-wrap leading-relaxed">
+                      <p className="ws-body-sm whitespace-pre-wrap leading-relaxed">
                         {msg.text}
                       </p>
                     ) : msg.text ? (
@@ -853,14 +853,14 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               }}
               placeholder="Message Intelligence AI..."
               disabled={streaming}
-              className="flex-1 min-w-0 resize-none rounded-xl bg-surface-card border border-outline px-3 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
+              className="flex-1 min-w-0 resize-none rounded-xl bg-surface-card border border-outline px-3.5 py-2.5 ws-body-sm text-on-surface placeholder:text-on-surface-muted focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
             />
 
             {streaming ? (
               <button
                 type="button"
                 onClick={stopStreaming}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-gutter-md py-2.5 rounded-xl bg-[#0B1020] text-white font-label text-label-lg hover:bg-navy transition-all duration-150 whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#0B1020] text-white ws-btn-text hover:bg-navy transition-all duration-150 whitespace-nowrap shrink-0"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 <span className="hidden sm:inline">Stop</span>
@@ -871,7 +871,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                 disabled={
                   extractingAttachment || (!input.trim() && !attachedDoc)
                 }
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white ws-btn-text font-semibold hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
               >
                 <span className="hidden sm:inline">Send</span>
                 <Send className="w-4 h-4" />

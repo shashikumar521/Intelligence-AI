@@ -25,7 +25,7 @@ const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => 
           type="button"
           onClick={handleCopy}
           aria-label="Copy code snippet"
-          className="inline-flex items-center gap-1 font-label text-label-sm text-white/65 hover:text-white transition-colors"
+          className="inline-flex items-center gap-1 ws-meta text-white/65 hover:text-white transition-colors"
         >
           {copied ? (
             <>
@@ -121,7 +121,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       blocks.push(
         <h4
           key={`h4-${blocks.length}`}
-          className="font-title text-title-md text-primary mt-4 mb-1.5 first:mt-0"
+          className="ws-card-title text-primary mt-4 mb-1.5 first:mt-0"
         >
           {renderInline(line.slice(4))}
         </h4>
@@ -133,7 +133,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       blocks.push(
         <h3
           key={`h3-${blocks.length}`}
-          className="font-headline text-title-lg text-primary mt-4 mb-2 first:mt-0"
+          className="ws-section-title text-primary mt-4 mb-2 first:mt-0"
         >
           {renderInline(line.slice(3))}
         </h3>
@@ -145,7 +145,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       blocks.push(
         <h2
           key={`h2-${blocks.length}`}
-          className="font-headline text-headline-md text-primary mt-4 mb-2 first:mt-0"
+          className="ws-section-title text-primary mt-4 mb-2 first:mt-0"
         >
           {renderInline(line.slice(2))}
         </h2>
@@ -167,7 +167,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       blocks.push(
         <ul
           key={`ul-${blocks.length}`}
-          className="my-2 pl-5 list-disc space-y-1.5 font-body text-body-md text-on-surface"
+          className="my-2 pl-5 list-disc space-y-1.5 ws-body-sm"
         >
           {items.map((item, idx) => (
             <li key={idx}>{renderInline(item)}</li>
@@ -187,7 +187,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       blocks.push(
         <ol
           key={`ol-${blocks.length}`}
-          className="my-2 pl-5 list-decimal space-y-1.5 font-body text-body-md text-on-surface"
+          className="my-2 pl-5 list-decimal space-y-1.5 ws-body-sm"
         >
           {items.map((item, idx) => (
             <li key={idx}>{renderInline(item)}</li>
@@ -220,7 +220,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     blocks.push(
       <p
         key={`p-${blocks.length}`}
-        className="my-2 first:mt-0 last:mb-0 font-body text-body-md text-on-surface leading-relaxed"
+        className="my-2 first:mt-0 last:mb-0 ws-body-sm"
       >
         {renderInline(paraLines.join(" "))}
       </p>

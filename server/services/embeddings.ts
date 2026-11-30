@@ -25,46 +25,82 @@ async function embedBatch(
   embeddingModel: string,
   batch: string[]
 ): Promise<number[][]> {
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
-    body: JSON.stringify({ text: batch }),
-  });
+  const maxAttempts = 2;
+  let lastError: Error | null = null;
 
-  const payload = (await res.json().catch(() => ({}))) as {
-    success?: boolean;
-    errors?: Array<{ message?: string }>;
-    result?: { data?: number[][] };
-  };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
+        body: JSON.stringify({ text: batch }),
+      });
 
-  if (!res.ok || !payload.success || !payload.result?.data) {
-    const errMsg =
-      payload.errors?.[0]?.message ||
-      `Cloudflare embedding request failed (${res.status})`;
-    throw new Error(errMsg);
-  }
+      const payload = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        errors?: Array<{ message?: string }>;
+        result?: { data?: number[][] };
+      };
 
-  if (payload.result.data.length !== batch.length) {
-    throw new Error(
-      `Cloudflare embedding count mismatch: expected ${batch.length}, received ${payload.result.data.length}.`
-    );
-  }
+      if (!res.ok || !payload.success || !payload.result?.data) {
+        const errMsg =
+          payload.errors?.[0]?.message ||
+          `Cloudflare embedding request failed (${res.status})`;
+        if ((res.status === 429 || res.status >= 500) && attempt < maxAttempts) {
+          lastError = new Error(errMsg);
+          await new Promise((r) => setTimeout(r, 700));
+          continue;
+        }
+        throw new Error(errMsg);
+      }
 
-  for (const vec of payload.result.data) {
-    if (!Array.isArray(vec) || vec.length !== EMBEDDING_DIMENSIONS) {
-      throw new Error(
-        `Unexpected embedding dimension ${
-          Array.isArray(vec) ? vec.length : "invalid"
-        }; expected ${EMBEDDING_DIMENSIONS} for ${embeddingModel}.`
-      );
+      if (payload.result.data.length !== batch.length) {
+        throw new Error(
+          `Cloudflare embedding count mismatch: expected ${batch.length}, received ${payload.result.data.length}.`
+        );
+      }
+
+      for (const vec of payload.result.data) {
+        if (!Array.isArray(vec) || vec.length !== EMBEDDING_DIMENSIONS) {
+          throw new Error(
+            `Unexpected embedding dimension ${
+              Array.isArray(vec) ? vec.length : "invalid"
+            }; expected ${EMBEDDING_DIMENSIONS} for ${embeddingModel}.`
+          );
+        }
+        let normSq = 0;
+        for (let i = 0; i < vec.length; i++) {
+          const val = vec[i];
+          if (typeof val !== "number" || !Number.isFinite(val)) {
+            throw new Error(
+              `Invalid non-finite embedding coordinate returned by ${embeddingModel}.`
+            );
+          }
+          normSq += val * val;
+        }
+        if (normSq === 0) {
+          throw new Error(
+            `Zero-norm embedding vector returned by ${embeddingModel}.`
+          );
+        }
+      }
+
+      return payload.result.data;
+    } catch (err) {
+      if (attempt < maxAttempts && err instanceof Error && err.name !== "TimeoutError") {
+        lastError = err;
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      throw err;
     }
   }
 
-  return payload.result.data;
+  throw lastError || new Error("Cloudflare embedding request failed.");
 }
 
 /**

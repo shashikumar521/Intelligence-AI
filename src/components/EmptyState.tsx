@@ -65,13 +65,15 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
       <div className="max-w-md flex flex-col gap-1.5">
         <h3
-          className={`font-headline text-primary ${
-            compact ? "text-title-md" : "text-headline-md"
-          }`}
+          className={
+            compact
+              ? "ws-card-title text-primary"
+              : "ws-section-title text-primary"
+          }
         >
           {title}
         </h3>
-        <p className="font-body text-body-md text-on-surface-muted leading-relaxed text-pretty">
+        <p className="ws-description text-pretty">
           {description}
         </p>
       </div>
@@ -82,7 +84,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
             <button
               type="button"
               onClick={primaryAction.onClick}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-electric-violet to-electric-blue text-white font-label text-label-md shadow-sm hover:brightness-105 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-150"
+              className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-gradient-to-r from-electric-violet to-electric-blue text-white ws-btn-text shadow-xs hover:brightness-105 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-all duration-150 whitespace-nowrap"
             >
               {PrimaryIcon && (
                 <PrimaryIcon className="w-4 h-4" aria-hidden="true" />
@@ -94,7 +96,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
             <button
               type="button"
               onClick={secondaryAction.onClick}
-              className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-colors duration-150"
+              className="inline-flex items-center justify-center h-10 px-4 rounded-xl border border-outline bg-surface-card text-on-surface ws-btn-text hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-colors duration-150 whitespace-nowrap"
             >
               {secondaryAction.label}
             </button>

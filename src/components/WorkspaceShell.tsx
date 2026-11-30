@@ -160,16 +160,57 @@ interface SearchHit {
 const SECTION_META: Array<{
   id: WorkspaceSection;
   label: string;
+  subtitle: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "ai-chat", label: "AI Chat", icon: MessageSquare },
-  { id: "document-intelligence", label: "Document Intelligence", icon: FileText },
-  { id: "ai-summarizer", label: "AI Summarizer", icon: Sparkles },
-  { id: "content-analysis", label: "Content Analysis", icon: BarChart3 },
-  { id: "prompt-studio", label: "Prompt Studio", icon: Terminal },
-  { id: "conversation-history", label: "Conversation History", icon: History },
-  { id: "settings", label: "Settings", icon: Settings },
+  {
+    id: "overview",
+    label: "Overview",
+    subtitle: "Your unified workspace hub.",
+    icon: LayoutDashboard,
+  },
+  {
+    id: "ai-chat",
+    label: "AI Chat",
+    subtitle: "Real-time streaming dialogue with conversation memory and file context.",
+    icon: MessageSquare,
+  },
+  {
+    id: "document-intelligence",
+    label: "Document Intelligence",
+    subtitle: "Upload PDFs or text files and ask source-grounded questions with citations.",
+    icon: FileText,
+  },
+  {
+    id: "ai-summarizer",
+    label: "AI Summarizer",
+    subtitle: "Distill long documents, transcripts, and memos into structured takeaways.",
+    icon: Sparkles,
+  },
+  {
+    id: "content-analysis",
+    label: "Content Analysis",
+    subtitle: "Extract themes, sentiment posture, named entities, and recommendations.",
+    icon: BarChart3,
+  },
+  {
+    id: "prompt-studio",
+    label: "Prompt Studio",
+    subtitle: "Build, parameterize, run, and compare structured prompt workflows.",
+    icon: Terminal,
+  },
+  {
+    id: "conversation-history",
+    label: "Conversation History",
+    subtitle: "Search and reopen saved chats, indexed documents, summaries, and analyses.",
+    icon: History,
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    subtitle: "Manage your session account, workspace defaults, and privacy controls.",
+    icon: Settings,
+  },
 ];
 
 export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
@@ -403,8 +444,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const currentTitle =
-    SECTION_META.find((s) => s.id === activeSection)?.label || "Overview";
+  const currentSectionMeta =
+    SECTION_META.find((s) => s.id === activeSection) || SECTION_META[0];
+  const currentTitle = currentSectionMeta.label;
 
   const activities: WorkspaceActivityItem[] = useMemo(() => {
     const docItems: WorkspaceActivityItem[] = documents.map((d) => ({
@@ -626,10 +668,24 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       const formData = new FormData();
       formData.append("file", attachedFile);
 
-      const cloudReady = Boolean(
+      let cloudReady = Boolean(
         integrationStatus?.cloudflareEmbeddings.configured &&
           integrationStatus?.database.configured
       );
+      if (!integrationStatus) {
+        try {
+          const statusRes = await fetch("/api/status");
+          if (statusRes.ok) {
+            const liveStatus = (await statusRes.json()) as IntegrationStatus;
+            cloudReady = Boolean(
+              liveStatus.cloudflareEmbeddings.configured &&
+                liveStatus.database.configured
+            );
+          }
+        } catch {
+          // fall back to current state
+        }
+      }
 
       if (cloudReady) {
         const res = await authFetch("/api/documents/ingest", {
@@ -703,25 +759,40 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         fileType?: string;
         pageCount?: number | null;
         wordCount?: number;
+        chunkEstimate?: number;
         previewExcerpt?: string;
-        contentText: string;
+        text?: string;
+        contentText?: string;
       };
+
+      const extractedText = (extracted.contentText || extracted.text || "").trim();
+      if (!extractedText) {
+        throw new Error(
+          `No extractable text was returned from "${attachedFile.name}".`
+        );
+      }
+      const computedWords =
+        extracted.wordCount ?? extractedText.split(/\s+/).filter(Boolean).length;
+      const computedChunks =
+        typeof extracted.chunkEstimate === "number" && extracted.chunkEstimate > 0
+          ? extracted.chunkEstimate
+          : Math.max(1, Math.ceil(computedWords / 180));
 
       const newDoc: WorkspaceDocument = {
         id: `doc-${Date.now()}`,
         name: extracted.name || attachedFile.name,
         sizeLabel: extracted.sizeLabel || sizeLabel,
-        chunkCount: Math.max(1, Math.ceil((extracted.wordCount || 1) / 180)),
+        chunkCount: computedChunks,
         status: "Indexed",
         uploadedAt: `Today, ${nowLabel}`,
         mimeType: extracted.mimeType || attachedFile.type || "text/plain",
         fileType: extracted.fileType,
         pageCount: extracted.pageCount ?? null,
-        contentText: extracted.contentText,
+        contentText: extractedText,
         storedInPgVector: false,
         previewExcerpt:
           extracted.previewExcerpt ||
-          extracted.contentText.slice(0, 180).replace(/\s+/g, " ") + "...",
+          extractedText.slice(0, 180).replace(/\s+/g, " ") + "...",
       };
       onAddDocument(newDoc);
       onAddNotification({
@@ -940,7 +1011,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               />
               {!sidebarCollapsed && (
                 <div className="flex flex-col min-w-0">
-                  <span className="font-label text-label-sm text-white/75 leading-snug">
+                  <span className="ws-meta text-white/75 leading-snug">
                     One Platform. Limitless Intelligence.
                   </span>
                 </div>
@@ -980,7 +1051,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               onSelectSection("ai-chat");
               setMobileDrawerOpen(false);
             }}
-            className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg shadow-[0_8px_22px_-6px_rgba(121,91,255,0.65)] hover:brightness-110 active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1020] transition-all duration-150 whitespace-nowrap"
+            className="w-full inline-flex items-center justify-center gap-2 h-10 px-3.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white ws-btn-text font-semibold shadow-[0_8px_22px_-6px_rgba(121,91,255,0.65)] hover:brightness-110 active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1020] transition-all duration-150 whitespace-nowrap"
           >
             <Plus className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
             {!sidebarCollapsed && <span>New Chat</span>}
@@ -1003,7 +1074,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             >
               <Home className="relative z-10 w-[18px] h-[18px] shrink-0 text-white/55 group-hover:text-white/90 transition-colors" />
               {!sidebarCollapsed && (
-                <span className="relative z-10 font-label text-label-lg truncate">
+                <span className="relative z-10 ws-btn-text truncate">
                   Public Homepage
                 </span>
               )}
@@ -1052,7 +1123,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     }`}
                   />
                   {!sidebarCollapsed && (
-                    <span className="relative z-10 font-label text-label-lg truncate">
+                    <span className="relative z-10 ws-btn-text truncate">
                       {item.label}
                     </span>
                   )}
@@ -1078,7 +1149,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             >
               <ShieldCheck className="w-[18px] h-[18px] shrink-0 text-white/55 group-hover:text-white/90 transition-colors" />
               {!sidebarCollapsed && (
-                <span className="font-label text-label-md truncate">
+                <span className="ws-btn-text truncate">
                   Privacy &amp; Security
                 </span>
               )}
@@ -1096,9 +1167,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             >
               <HelpCircle className="w-[18px] h-[18px] shrink-0 text-white/55 group-hover:text-white/90 transition-colors" />
               {!sidebarCollapsed && (
-                <span className="font-label text-label-md truncate">
-                  Help &amp; Support
-                </span>
+                <span className="ws-btn-text truncate">Help &amp; Support</span>
               )}
             </button>
           </div>
@@ -1114,15 +1183,15 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               sidebarCollapsed ? "justify-center p-1.5" : "p-2.5"
             }`}
           >
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#795BFF] to-[#4D8DFF] text-white flex items-center justify-center font-label text-label-md shrink-0 ring-1 ring-white/20">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#795BFF] to-[#4D8DFF] text-white flex items-center justify-center ws-label font-semibold shrink-0 ring-1 ring-white/20">
               {user.initials}
             </div>
             {!sidebarCollapsed && (
               <div className="flex flex-col min-w-0">
-                <span className="font-label text-label-lg text-white truncate">
+                <span className="ws-btn-text text-white truncate">
                   {user.name}
                 </span>
-                <span className="font-label text-label-sm text-white/55 truncate">
+                <span className="ws-meta text-white/55 truncate">
                   {isGuestSession ? "Guest session" : user.email}
                 </span>
               </div>
@@ -1134,10 +1203,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       {/* Main Column (Independently Scrollable) */}
       <div
         ref={mainScrollRef}
-        className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto overscroll-y-contain"
+        className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto overflow-x-hidden overscroll-y-contain"
       >
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-20 shrink-0 h-16 bg-white/92 backdrop-blur-md border-b border-outline px-gutter-md lg:px-gutter-lg flex items-center justify-between gap-gutter-sm sm:gap-gutter-md">
+        <header className="sticky top-0 z-20 shrink-0 h-16 bg-white/94 backdrop-blur-md border-b border-outline px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -1161,19 +1230,19 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectSection("overview")}
-                  className="font-label text-label-md hover:text-on-surface transition-colors"
+                  className="ws-label hover:text-on-surface transition-colors"
                 >
                   Workspace
                 </button>
                 <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </nav>
-              <h1 className="font-headline text-title-md sm:text-title-lg text-primary truncate">
+              <span className="ws-card-title text-primary truncate">
                 {currentTitle}
-              </h1>
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-gutter-md">
+          <div className="flex items-center gap-2 sm:gap-3">
             {/* Desktop Global Search */}
             <div
               ref={searchBoxRef}
@@ -1182,7 +1251,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               <label className="relative flex items-center">
                 <span className="sr-only">Global search</span>
                 <Search
-                  className="w-[17px] h-[17px] text-on-surface-muted absolute left-3 pointer-events-none"
+                  className="w-4 h-4 text-on-surface-muted absolute left-3.5 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
@@ -1197,7 +1266,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   onKeyDown={handleSearchKeyDown}
                   placeholder="Search workspace (press /)"
                   aria-label="Search conversations, documents, summaries, and templates"
-                  className="w-full rounded-xl bg-surface border border-outline pl-9 pr-8 py-1.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all duration-150"
+                  className="w-full h-10 rounded-xl bg-surface border border-outline pl-9 pr-8 ws-body-sm text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all duration-150"
                 />
                 {searchQuery && (
                   <button
@@ -1263,7 +1332,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               >
                 <Bell className="w-[18px] h-[18px]" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-electric-violet to-electric-blue text-white font-label text-[10px] font-semibold flex items-center justify-center shadow-sm tabular-nums">
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-electric-violet to-electric-blue text-white ws-meta text-[11px] font-semibold flex items-center justify-center shadow-sm tabular-nums">
                     {unreadCount > 9 ? "9+" : unreadCount}
                   </span>
                 )}
@@ -1276,16 +1345,16 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.15 }}
-                    className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-16 sm:top-auto sm:mt-2 sm:w-96 bg-surface-card border border-outline rounded-xl shadow-xl p-gutter-md z-30 flex flex-col gap-3 max-h-[75vh]"
+                    className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-16 sm:top-auto sm:mt-2 sm:w-96 bg-surface-card border border-outline rounded-2xl shadow-xl p-4 z-30 flex flex-col gap-3 max-h-[75vh]"
                   >
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-outline">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-outline">
                       <div className="flex items-center gap-2">
-                        <span className="font-title text-title-md text-on-surface">
+                        <span className="ws-card-title text-on-surface">
                           Notifications
                         </span>
                         {unreadCount > 0 && (
-                          <span className="font-label text-label-sm px-2 py-0.5 rounded-full bg-primary-container text-brand-indigo tabular-nums">
-                            {unreadCount} new
+                          <span className="ws-meta text-brand-indigo tabular-nums">
+                            · {unreadCount} new
                           </span>
                         )}
                       </div>
@@ -1560,7 +1629,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         </AnimatePresence>
 
         {/* Main Workspace Content */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-gutter-lg lg:py-gutter-xl">
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
           <Suspense
             fallback={
               <div className="py-20 flex justify-center">
@@ -1575,7 +1644,19 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.16, ease: EASE_CINEMATIC }}
+                className="flex flex-col gap-6"
               >
+                {activeSection !== "overview" && (
+                  <header className="flex flex-col gap-1">
+                    <h1 className="ws-page-title text-primary">
+                      {currentSectionMeta.label}
+                    </h1>
+                    <p className="ws-description max-w-2xl">
+                      {currentSectionMeta.subtitle}
+                    </p>
+                  </header>
+                )}
+
                 {activeSection === "overview" && (
                   <OverviewView
                     userName={user.name}
@@ -1947,7 +2028,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-[#0B1020]/65 backdrop-blur-xs flex items-center justify-center p-gutter-md"
+            className="fixed inset-0 z-50 bg-[#0B1020]/65 backdrop-blur-xs flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="help-modal-title"
@@ -1960,62 +2041,91 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 8 }}
               transition={{ duration: 0.22, ease: EASE_CINEMATIC }}
-              className="bg-surface-card border border-outline rounded-2xl shadow-xl w-full max-w-lg p-gutter-lg flex flex-col gap-gutter-md"
+              className="bg-surface-card border border-outline rounded-2xl shadow-xl w-full max-w-lg p-6 flex flex-col gap-5"
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <BrandMark variant="emblem" surface="light" size="md" />
-                  <h2
-                    id="help-modal-title"
-                    className="font-headline text-headline-md text-primary"
-                  >
-                    Help &amp; Support
-                  </h2>
+                  <div>
+                    <h2
+                      id="help-modal-title"
+                      className="ws-section-title text-primary"
+                    >
+                      Help &amp; Support
+                    </h2>
+                    <p className="ws-meta text-on-surface-muted">
+                      Quick guide to Intelligence AI workspace modules
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
                   aria-label="Close help dialog"
                   onClick={() => setHelpOpen(false)}
-                  className="p-1.5 rounded-lg text-on-surface-muted hover:bg-surface-hover"
+                  className="p-1.5 rounded-lg text-on-surface-muted hover:bg-surface-hover transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <ul className="space-y-2.5 font-body text-body-md text-on-surface">
-                <li>
-                  <strong>AI Chat:</strong> Real-time Groq SSE streaming
-                  dialogue with account-isolated conversation memory.
-                </li>
-                <li>
-                  <strong>Document Intelligence:</strong> Private document
-                  storage, Cloudflare BGE-M3 embeddings (1024d), and pgvector
-                  retrieval with source citations.
-                </li>
-                <li>
-                  <strong>AI Summarizer &amp; Content Analysis:</strong>{" "}
-                  Executive summaries, takeaways, entities, and sentiment signals
-                  via Groq API.
-                </li>
-                <li>
-                  <strong>Prompt Studio:</strong> Zero-shot, few-shot, and
-                  structured variable templates executed via Groq API.
-                </li>
-              </ul>
-              <div className="flex items-center justify-between pt-3 border-t border-outline">
+
+              <div className="divide-y divide-outline border border-outline rounded-xl overflow-hidden">
+                {[
+                  {
+                    icon: MessageSquare,
+                    title: "AI Chat",
+                    desc: "Real-time streaming dialogue with persistent conversation history and optional file context.",
+                  },
+                  {
+                    icon: FileText,
+                    title: "Document Intelligence",
+                    desc: "Upload PDFs or text files for semantic indexing and source-grounded Q&A with page citations.",
+                  },
+                  {
+                    icon: Sparkles,
+                    title: "AI Summarizer & Content Analysis",
+                    desc: "Generate executive briefs, takeaways, action items, themes, and sentiment signals.",
+                  },
+                  {
+                    icon: Terminal,
+                    title: "Prompt Studio",
+                    desc: "Build Zero-shot, Few-shot, and Structured templates with dynamic variables and side-by-side comparison.",
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.title}
+                      className="flex items-start gap-3 p-3.5 bg-surface-card"
+                    >
+                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-primary-container text-brand-indigo shrink-0 mt-0.5">
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <span className="ws-card-title text-primary">
+                          {item.title}
+                        </span>
+                        <span className="ws-description">{item.desc}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     setHelpOpen(false);
                     onOpenSecurity();
                   }}
-                  className="font-label text-label-md text-brand-indigo hover:underline"
+                  className="ws-btn-text text-brand-indigo hover:underline"
                 >
                   Privacy &amp; Security Trust Center
                 </button>
                 <button
                   type="button"
                   onClick={() => setHelpOpen(false)}
-                  className="px-gutter-md py-2 rounded-xl bg-primary text-on-primary font-label text-label-lg hover:bg-navy transition-colors"
+                  className="h-10 px-5 rounded-xl bg-primary text-on-primary ws-btn-text font-semibold hover:bg-navy transition-colors"
                 >
                   Got it
                 </button>

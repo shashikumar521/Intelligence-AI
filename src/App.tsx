@@ -60,7 +60,14 @@ function loadWorkspaceCache(email?: string): PersistedWorkspaceCache {
           ? parsed.conversations
           : [],
         activeConversationId: parsed.activeConversationId || "",
-        documents: Array.isArray(parsed.documents) ? parsed.documents : [],
+        documents: Array.isArray(parsed.documents)
+          ? parsed.documents.filter(
+              (d) =>
+                d &&
+                (d.storedInPgVector ||
+                  (typeof d.contentText === "string" && d.contentText.trim().length > 0))
+            )
+          : [],
         summaries: Array.isArray(parsed.summaries) ? parsed.summaries : [],
         analyses: Array.isArray(parsed.analyses) ? parsed.analyses : [],
         templates:

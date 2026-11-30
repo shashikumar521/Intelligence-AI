@@ -22,6 +22,19 @@ function getSigningSecret(): Buffer {
   if (configured) {
     return crypto.createHash("sha256").update(configured).digest();
   }
+  const envSeed = [
+    process.env.DATABASE_URL?.trim() || "",
+    process.env.GROQ_API_KEY?.trim() || "",
+    process.env.CLOUDFLARE_API_TOKEN?.trim() || "",
+  ]
+    .filter(Boolean)
+    .join("|");
+  if (envSeed) {
+    return crypto
+      .createHmac("sha256", "intelligence-ai-session-fallback-v1")
+      .update(envSeed)
+      .digest();
+  }
   if (!ephemeralSecret) {
     ephemeralSecret = crypto.randomBytes(32);
   }
