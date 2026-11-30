@@ -1,8 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  lazy,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  AlertCircle,
   BarChart3,
   Bell,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -10,7 +19,11 @@ import {
   HelpCircle,
   History,
   Home,
+  Info,
   LayoutDashboard,
+  Loader2,
+  LogIn,
+  LogOut,
   Menu,
   MessageSquare,
   PanelLeftClose,
@@ -18,45 +31,88 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Terminal,
-  UserCog,
+  Trash2,
   X,
 } from "lucide-react";
 import { BrandMark } from "./BrandMark";
-import { EASE_CINEMATIC } from "./MotionPrimitives";
-import { OverviewView } from "./workspace/OverviewView";
-import { AiChatView } from "./workspace/AiChatView";
-import { DocumentIntelligenceView } from "./workspace/DocumentIntelligenceView";
-import { AiSummarizerView } from "./workspace/AiSummarizerView";
-import { ContentAnalysisView } from "./workspace/ContentAnalysisView";
-import { PromptStudioView } from "./workspace/PromptStudioView";
-import { ConversationHistoryView } from "./workspace/ConversationHistoryView";
-import { SettingsView } from "./workspace/SettingsView";
+import { EmptyState } from "./EmptyState";
+import { BrandedLoader, EASE_CINEMATIC } from "./MotionPrimitives";
+import type { AuthSessionPayload } from "./CinematicHomepage";
+import { parseApiErrorResponse } from "../utils/errors";
 import type {
   Conversation,
   IntegrationStatus,
   NotificationItem,
   PromptTemplate,
   SummaryRecord,
+  ToastMessage,
   UserProfile,
   WorkspaceActivityItem,
   WorkspaceDocument,
+  WorkspaceInsights,
   WorkspaceSection,
 } from "../types";
+
+const OverviewView = lazy(() =>
+  import("./workspace/OverviewView").then((m) => ({ default: m.OverviewView }))
+);
+const AiChatView = lazy(() =>
+  import("./workspace/AiChatView").then((m) => ({ default: m.AiChatView }))
+);
+const DocumentIntelligenceView = lazy(() =>
+  import("./workspace/DocumentIntelligenceView").then((m) => ({
+    default: m.DocumentIntelligenceView,
+  }))
+);
+const AiSummarizerView = lazy(() =>
+  import("./workspace/AiSummarizerView").then((m) => ({
+    default: m.AiSummarizerView,
+  }))
+);
+const ContentAnalysisView = lazy(() =>
+  import("./workspace/ContentAnalysisView").then((m) => ({
+    default: m.ContentAnalysisView,
+  }))
+);
+const PromptStudioView = lazy(() =>
+  import("./workspace/PromptStudioView").then((m) => ({
+    default: m.PromptStudioView,
+  }))
+);
+const ConversationHistoryView = lazy(() =>
+  import("./workspace/ConversationHistoryView").then((m) => ({
+    default: m.ConversationHistoryView,
+  }))
+);
+const SettingsView = lazy(() =>
+  import("./workspace/SettingsView").then((m) => ({ default: m.SettingsView }))
+);
 
 interface WorkspaceShellProps {
   activeSection: WorkspaceSection;
   integrationStatus: IntegrationStatus | null;
   hydrating?: boolean;
+  authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  isGuestSession: boolean;
+  insights: WorkspaceInsights;
+  toasts: ToastMessage[];
+  onDismissToast: (id: string) => void;
+  onShowToast: (toast: Omit<ToastMessage, "id">) => void;
+  onRefreshInsights: () => Promise<void>;
   onSelectSection: (section: WorkspaceSection) => void;
   onReturnHome: () => void;
+  onOpenSecurity: () => void;
+  onSignOut: () => void;
+  onAuthSuccess: (auth: AuthSessionPayload) => void;
   user: UserProfile;
   onUpdateUser: (next: UserProfile) => void;
   conversations: Conversation[];
   activeConversationId: string;
   onSelectConversation: (id: string) => void;
-  onNewConversation: () => void;
+  onNewConversation: () => Conversation;
   onDeleteConversation: (id: string) => void;
   onUpdateConversation: (conv: Conversation) => void;
   documents: WorkspaceDocument[];
@@ -64,11 +120,29 @@ interface WorkspaceShellProps {
   onRemoveDocument: (id: string) => void;
   summaries: SummaryRecord[];
   onSaveSummary: (summary: SummaryRecord) => void;
+  onRecordAnalysis: () => void;
   templates: PromptTemplate[];
   onAddTemplate: (tpl: PromptTemplate) => void;
   notifications: NotificationItem[];
-  onAddNotification: (notif: NotificationItem) => void;
+  onAddNotification: (
+    notif: Omit<NotificationItem, "read" | "createdAt"> & {
+      read?: boolean;
+      createdAt?: string;
+    }
+  ) => void;
+  onMarkNotificationRead: (id: string) => void;
+  onMarkAllNotificationsRead: () => void;
+  onClearNotifications: () => void;
   onResetWorkspace: () => void;
+}
+
+interface SearchHit {
+  id: string;
+  label: string;
+  subtitle: string;
+  category: "Conversations" | "Documents" | "Summaries" | "Prompt Templates";
+  section: WorkspaceSection;
+  targetId?: string;
 }
 
 const SECTION_META: Array<{
@@ -90,8 +164,18 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   activeSection,
   integrationStatus,
   hydrating = false,
+  authFetch,
+  isGuestSession,
+  insights,
+  toasts,
+  onDismissToast,
+  onShowToast,
+  onRefreshInsights,
   onSelectSection,
   onReturnHome,
+  onOpenSecurity,
+  onSignOut,
+  onAuthSuccess,
   user,
   onUpdateUser,
   conversations,
@@ -105,19 +189,35 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   onRemoveDocument,
   summaries,
   onSaveSummary,
+  onRecordAnalysis,
   templates,
   onAddTemplate,
   notifications,
   onAddNotification,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onClearNotifications,
   onResetWorkspace,
 }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [searching, setSearching] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [activeSearchIdx, setActiveSearchIdx] = useState(-1);
 
   // Deep-link / quick-launch routing states
   const [pendingChatPrompt, setPendingChatPrompt] = useState<string | null>(
@@ -141,8 +241,37 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   >(undefined);
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const mainScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [activeSection]);
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  // Debounce search query for clean loading state feedback
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setDebouncedQuery("");
+      setSearching(false);
+      setActiveSearchIdx(-1);
+      return;
+    }
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim().toLowerCase());
+      setSearching(false);
+      setActiveSearchIdx(-1);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -170,10 +299,31 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setHelpOpen(false);
+        setAuthModalOpen(false);
         setNotifOpen(false);
         setProfileOpen(false);
         setSearchFocused(false);
+        setMobileSearchOpen(false);
         setMobileDrawerOpen(false);
+        return;
+      }
+
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isEditing =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        (e.target as HTMLElement | null)?.isContentEditable;
+
+      if (e.key === "/" && !isEditing && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        if (window.innerWidth >= 768) {
+          searchInputRef.current?.focus();
+          setSearchFocused(true);
+        } else {
+          setMobileSearchOpen(true);
+          window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -208,7 +358,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     const sumItems: WorkspaceActivityItem[] = summaries.map((s) => ({
       id: s.id,
       title: s.title,
-      subtitle: `AI Summarizer · ${s.lengthMode} length · ${s.keyTakeaways.length} key takeaways`,
+      subtitle: `AI Summarizer · ${s.lengthMode} · ${s.keyTakeaways.length} takeaways`,
       category: "summary",
       timestamp: s.createdAt,
       targetSection: "ai-summarizer",
@@ -225,62 +375,93 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     return combined;
   }, [documents, conversations, summaries]);
 
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    const items: Array<{
-      id: string;
-      label: string;
-      meta: string;
-      section: WorkspaceSection;
-      targetId?: string;
-    }> = [];
+  const searchHits: SearchHit[] = useMemo(() => {
+    if (!debouncedQuery) return [];
+    const items: SearchHit[] = [];
 
     conversations.forEach((c) => {
-      if (c.title.toLowerCase().includes(q)) {
+      const msgMatch = c.messages.some((m) =>
+        m.text.toLowerCase().includes(debouncedQuery)
+      );
+      if (c.title.toLowerCase().includes(debouncedQuery) || msgMatch) {
         items.push({
           id: c.id,
           label: c.title,
-          meta: "AI Chat",
+          subtitle: `${c.messages.length} messages · ${c.updatedAt}`,
+          category: "Conversations",
           section: "ai-chat",
           targetId: c.id,
         });
       }
     });
+
     documents.forEach((d) => {
-      if (d.name.toLowerCase().includes(q)) {
+      if (
+        d.name.toLowerCase().includes(debouncedQuery) ||
+        d.previewExcerpt.toLowerCase().includes(debouncedQuery)
+      ) {
         items.push({
           id: d.id,
           label: d.name,
-          meta: "Document Intelligence",
+          subtitle: `${d.chunkCount} chunks · ${d.sizeLabel}`,
+          category: "Documents",
           section: "document-intelligence",
           targetId: d.id,
         });
       }
     });
+
     summaries.forEach((s) => {
-      if (s.title.toLowerCase().includes(q)) {
+      if (
+        s.title.toLowerCase().includes(debouncedQuery) ||
+        s.executiveSummary.toLowerCase().includes(debouncedQuery)
+      ) {
         items.push({
           id: s.id,
           label: s.title,
-          meta: "AI Summarizer",
+          subtitle: `${s.keyTakeaways.length} takeaways · ${s.createdAt}`,
+          category: "Summaries",
           section: "ai-summarizer",
           targetId: s.id,
         });
       }
     });
+
     templates.forEach((t) => {
-      if (t.name.toLowerCase().includes(q)) {
+      if (
+        t.name.toLowerCase().includes(debouncedQuery) ||
+        t.description.toLowerCase().includes(debouncedQuery)
+      ) {
         items.push({
           id: t.id,
           label: t.name,
-          meta: "Prompt Studio",
+          subtitle: `${t.promptingMode} · ${t.outputFormat}`,
+          category: "Prompt Templates",
           section: "prompt-studio",
         });
       }
     });
-    return items.slice(0, 6);
-  }, [searchQuery, conversations, documents, summaries, templates]);
+
+    return items.slice(0, 10);
+  }, [debouncedQuery, conversations, documents, summaries, templates]);
+
+  const groupedSearchHits = useMemo(() => {
+    const groups: Array<{ category: SearchHit["category"]; items: SearchHit[] }> =
+      [];
+    const categories: SearchHit["category"][] = [
+      "Conversations",
+      "Documents",
+      "Summaries",
+      "Prompt Templates",
+    ];
+    for (const cat of categories) {
+      const matched = searchHits.filter((h) => h.category === cat);
+      if (matched.length > 0) {
+        groups.push({ category: cat, items: matched });
+      }
+    }
+    return groups;
+  }, [searchHits]);
 
   const handleNavigateWithTarget = (
     section: WorkspaceSection,
@@ -296,6 +477,26 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     onSelectSection(section);
     setMobileDrawerOpen(false);
     setSearchFocused(false);
+    setMobileSearchOpen(false);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!searchHits.length) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveSearchIdx((idx) => (idx + 1) % searchHits.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSearchIdx((idx) =>
+        idx <= 0 ? searchHits.length - 1 : idx - 1
+      );
+    } else if (e.key === "Enter" && activeSearchIdx >= 0) {
+      e.preventDefault();
+      const target = searchHits[activeSearchIdx];
+      if (target) {
+        handleNavigateWithTarget(target.section, target.targetId);
+      }
+    }
   };
 
   const handleQuickLaunch = async (
@@ -323,7 +524,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       );
 
       if (cloudReady) {
-        const res = await fetch("/api/documents/ingest", {
+        const res = await authFetch("/api/documents/ingest", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -333,10 +534,18 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             contentText: text,
           }),
         });
-        const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.error || "Failed to index attached document.");
+          const parsedErr = await parseApiErrorResponse(
+            res,
+            "Failed to index attached document."
+          );
+          throw new Error(parsedErr.message);
         }
+        const data = (await res.json()) as {
+          id: string;
+          chunkCount: number;
+          blobPathname?: string;
+        };
 
         const newDoc: WorkspaceDocument = {
           id: data.id,
@@ -354,8 +563,15 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         onAddNotification({
           id: `notif-${Date.now()}`,
           title: `${newDoc.name} indexed`,
-          subtitle: `${newDoc.chunkCount} chunks in Neon pgvector · Just now`,
+          subtitle: `${newDoc.chunkCount} chunks ready for Q&A`,
           type: "success",
+          targetSection: "document-intelligence",
+          targetId: newDoc.id,
+        });
+        onShowToast({
+          title: "Document indexed",
+          description: `${newDoc.name} (${newDoc.chunkCount} chunks)`,
+          variant: "success",
         });
         setSelectedDocId(newDoc.id);
         if (prompt) setPendingDocQuery(prompt);
@@ -404,8 +620,134 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     }
   };
 
+  const handleInlineAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authSubmitting) return;
+    const email = authEmail.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAuthError("Please enter a valid work email address.");
+      return;
+    }
+    if (!authPassword || (authMode === "register" && authPassword.length < 8)) {
+      setAuthError(
+        authMode === "register"
+          ? "Password must be at least 8 characters."
+          : "Please enter your password."
+      );
+      return;
+    }
+
+    setAuthSubmitting(true);
+    setAuthError(null);
+    try {
+      const res = await fetch(
+        authMode === "register" ? "/api/auth/register" : "/api/auth/login",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            password: authPassword,
+            name: authMode === "register" ? authName.trim() : undefined,
+          }),
+        }
+      );
+      if (!res.ok) {
+        const parsedErr = await parseApiErrorResponse(
+          res,
+          "Authentication failed."
+        );
+        setAuthError(parsedErr.message);
+        return;
+      }
+      const data = (await res.json()) as AuthSessionPayload;
+      setAuthPassword("");
+      setAuthModalOpen(false);
+      onAuthSuccess(data);
+    } catch {
+      setAuthError("Unable to reach authentication server. Please retry.");
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const renderSearchDropdown = () => {
+    if (!searchQuery.trim()) return null;
+
+    return (
+      <div
+        role="listbox"
+        aria-label="Search results"
+        className="mt-2 bg-surface-card border border-outline rounded-xl shadow-xl p-2 z-30 max-h-[380px] overflow-y-auto"
+      >
+        {searching ? (
+          <div className="px-3 py-4 flex items-center justify-center gap-2 font-body text-body-md text-on-surface-muted">
+            <Loader2 className="w-4 h-4 animate-spin text-brand-indigo" />
+            <span>Searching workspace...</span>
+          </div>
+        ) : groupedSearchHits.length === 0 ? (
+          <EmptyState
+            compact
+            icon={Search}
+            title="No matching workspace items"
+            description={`No conversations, documents, summaries, or prompt templates matched "${searchQuery}".`}
+            secondaryAction={{
+              label: "Clear search",
+              onClick: () => setSearchQuery(""),
+            }}
+          />
+        ) : (
+          <div className="flex flex-col gap-2">
+            {groupedSearchHits.map((group) => (
+              <div key={group.category} className="flex flex-col gap-0.5">
+                <span className="px-2.5 py-1 font-label text-label-sm uppercase tracking-wider text-on-surface-muted">
+                  {group.category}
+                </span>
+                {group.items.map((item) => {
+                  const flatIndex = searchHits.findIndex(
+                    (h) => h.id === item.id && h.section === item.section
+                  );
+                  const highlighted = flatIndex === activeSearchIdx;
+                  return (
+                    <button
+                      key={`${item.section}-${item.id}`}
+                      type="button"
+                      role="option"
+                      aria-selected={highlighted}
+                      onClick={() =>
+                        handleNavigateWithTarget(item.section, item.targetId)
+                      }
+                      className={`w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg transition-colors ${
+                        highlighted
+                          ? "bg-primary-container text-primary"
+                          : "hover:bg-surface-hover text-on-surface"
+                      }`}
+                    >
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-title text-title-md truncate">
+                          {item.label}
+                        </span>
+                        <span className="font-label text-label-sm text-on-surface-muted truncate">
+                          {item.subtitle}
+                        </span>
+                      </div>
+                      <ChevronRight
+                        className="w-4 h-4 text-on-surface-muted shrink-0"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-screen flex bg-surface text-on-surface">
+    <div className="h-[100dvh] flex bg-surface text-on-surface overflow-hidden">
       {/* Mobile Drawer Backdrop */}
       <AnimatePresence>
         {mobileDrawerOpen && (
@@ -421,9 +763,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Persistent Left Midnight Navy Sidebar */}
+      {/* Persistent Left Midnight Navy Sidebar (Fixed & Independently Scrollable) */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-40 h-screen bg-[#0B1020] text-white border-r border-white/10 flex flex-col justify-between transition-[width,transform] duration-200 shrink-0 ${
+        aria-label="Workspace sidebar"
+        className={`fixed lg:static inset-y-0 left-0 z-40 h-full bg-[#0B1020] text-white border-r border-white/10 flex flex-col transition-[width,transform] duration-200 motion-reduce:transition-none shrink-0 ${
           sidebarCollapsed ? "lg:w-[76px]" : "lg:w-64"
         } w-64 ${
           mobileDrawerOpen
@@ -431,10 +774,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        <div className="flex flex-col gap-4 p-4 overflow-y-auto">
-          {/* Brand Header */}
+        {/* Pinned Sidebar Top Header & Primary CTA */}
+        <div className="shrink-0 px-4 pt-4 pb-3 border-b border-white/[0.06] flex flex-col gap-3.5">
           <div
-            className={`flex gap-2 px-0.5 py-1 ${
+            className={`flex gap-2 px-0.5 py-0.5 ${
               sidebarCollapsed
                 ? "flex-col items-center"
                 : "items-center justify-between"
@@ -448,12 +791,13 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               className="flex items-center gap-2.5 min-w-0 text-left transition-opacity duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender rounded-lg"
             >
               <BrandMark
+                variant={sidebarCollapsed ? "emblem" : "lockup"}
+                surface="dark"
                 size={sidebarCollapsed ? "sm" : "md"}
-                className="border-white/15 shadow-[0_0_20px_-6px_rgba(121,91,255,0.55)]"
               />
               {!sidebarCollapsed && (
                 <div className="flex flex-col min-w-0">
-                  <span className="font-label text-label-sm text-white/60 leading-snug">
+                  <span className="font-label text-label-sm text-white/75 leading-snug">
                     One Platform. Limitless Intelligence.
                   </span>
                 </div>
@@ -466,7 +810,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
               }
               onClick={() => setSidebarCollapsed((c) => !c)}
-              className="hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg text-white/55 hover:bg-white/10 hover:text-white transition-colors duration-150 shrink-0"
+              className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg text-white/55 hover:bg-white/10 hover:text-white transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender"
             >
               {sidebarCollapsed ? (
                 <PanelLeftOpen className="w-[17px] h-[17px]" />
@@ -479,28 +823,49 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               type="button"
               aria-label="Close navigation"
               onClick={() => setMobileDrawerOpen(false)}
-              className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg text-white/65 hover:bg-white/10 hover:text-white"
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-white/65 hover:bg-white/10 hover:text-white"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Primary Action: New Chat */}
           <button
             type="button"
+            title={sidebarCollapsed ? "New Chat" : undefined}
             onClick={() => {
               onNewConversation();
               onSelectSection("ai-chat");
               setMobileDrawerOpen(false);
             }}
-            className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg shadow-[0_8px_22px_-6px_rgba(121,91,255,0.65)] hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1020] transition-all duration-150 whitespace-nowrap"
+            className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg shadow-[0_8px_22px_-6px_rgba(121,91,255,0.65)] hover:brightness-110 active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1020] transition-all duration-150 whitespace-nowrap"
           >
             <Plus className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
             {!sidebarCollapsed && <span>New Chat</span>}
           </button>
+        </div>
 
-          {/* Primary Navigation */}
+        {/* Independently Scrollable Sidebar Navigation */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain sidebar-scroll px-3 py-3">
           <nav aria-label="Workspace navigation" className="flex flex-col gap-1">
+            <button
+              type="button"
+              title={sidebarCollapsed ? "Public Homepage" : undefined}
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                onReturnHome();
+              }}
+              className={`group relative flex items-center ${
+                sidebarCollapsed ? "justify-center px-2" : "px-3"
+              } gap-3 py-2.5 rounded-xl transition-colors duration-150 motion-reduce:transition-none text-left text-white/65 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender`}
+            >
+              <Home className="relative z-10 w-[18px] h-[18px] shrink-0 text-white/55 group-hover:text-white/90 transition-colors" />
+              {!sidebarCollapsed && (
+                <span className="relative z-10 font-label text-label-lg truncate">
+                  Public Homepage
+                </span>
+              )}
+            </button>
+
             {SECTION_META.map((item) => {
               const Icon = item.icon;
               const isActive = activeSection === item.id;
@@ -514,11 +879,11 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     onSelectSection(item.id);
                     setMobileDrawerOpen(false);
                   }}
-                  className={`relative flex items-center ${
+                  className={`group relative flex items-center ${
                     sidebarCollapsed ? "justify-center px-2" : "px-3"
-                  } gap-3 py-2.5 rounded-xl transition-colors duration-150 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender ${
+                  } gap-3 py-2.5 rounded-xl transition-colors duration-150 motion-reduce:transition-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender ${
                     isActive
-                      ? "text-white font-medium"
+                      ? "text-white font-semibold"
                       : "text-white/65 hover:bg-white/[0.06] hover:text-white"
                   }`}
                 >
@@ -526,12 +891,21 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     <motion.span
                       layoutId="sidebar-active-pill"
                       transition={{ duration: 0.2, ease: EASE_CINEMATIC }}
-                      className="absolute inset-0 rounded-xl bg-white/10 border border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                    />
+                      className="absolute inset-0 rounded-xl bg-white/[0.11] border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                    >
+                      {!sidebarCollapsed && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-gradient-to-b from-[#A99AFF] via-[#795BFF] to-[#4D8DFF]"
+                        />
+                      )}
+                    </motion.span>
                   )}
                   <Icon
-                    className={`relative z-10 w-[19px] h-[19px] shrink-0 transition-colors ${
-                      isActive ? "text-soft-lavender" : "text-white/55"
+                    className={`relative z-10 w-[18px] h-[18px] shrink-0 transition-colors ${
+                      isActive
+                        ? "text-soft-lavender"
+                        : "text-white/55 group-hover:text-white/90"
                     }`}
                   />
                   {!sidebarCollapsed && (
@@ -545,52 +919,59 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           </nav>
         </div>
 
-        {/* Sidebar Footer */}
-        <div className="p-4 border-t border-white/10 flex flex-col gap-2">
-          <div className="flex flex-col gap-0.5">
+        {/* Fixed Bottom Sidebar Footer & User Profile */}
+        <div className="shrink-0 px-3 pt-2.5 pb-3.5 border-t border-white/10 bg-[#0B1020] flex flex-col gap-2.5">
+          <div className="flex flex-col gap-1">
             <button
               type="button"
-              onClick={onReturnHome}
-              className="flex items-center gap-3 px-3 py-2 rounded-xl text-white/60 hover:bg-white/[0.06] hover:text-white transition-colors duration-150 text-left"
-            >
-              <Home className="w-[17px] h-[17px] shrink-0" />
-              {!sidebarCollapsed && (
-                <span className="font-label text-label-md truncate">
-                  Public homepage
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
+              title={sidebarCollapsed ? "Privacy & Security" : undefined}
               onClick={() => {
-                onSelectSection("settings");
                 setMobileDrawerOpen(false);
+                onOpenSecurity();
               }}
-              className="flex items-center gap-3 px-3 py-2 rounded-xl text-white/60 hover:bg-white/[0.06] hover:text-white transition-colors duration-150 text-left"
+              className={`group flex items-center ${
+                sidebarCollapsed ? "justify-center px-2" : "px-3"
+              } gap-3 py-2 rounded-xl text-white/65 hover:bg-white/[0.06] hover:text-white transition-colors duration-150 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender`}
             >
-              <UserCog className="w-[17px] h-[17px] shrink-0" />
+              <ShieldCheck className="w-[18px] h-[18px] shrink-0 text-white/55 group-hover:text-white/90 transition-colors" />
               {!sidebarCollapsed && (
                 <span className="font-label text-label-md truncate">
-                  Account settings
+                  Privacy &amp; Security
                 </span>
               )}
             </button>
             <button
               type="button"
-              onClick={() => setHelpOpen(true)}
-              className="flex items-center gap-3 px-3 py-2 rounded-xl text-white/60 hover:bg-white/[0.06] hover:text-white transition-colors duration-150 text-left"
+              title={sidebarCollapsed ? "Help & Support" : undefined}
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                setHelpOpen(true);
+              }}
+              className={`group flex items-center ${
+                sidebarCollapsed ? "justify-center px-2" : "px-3"
+              } gap-3 py-2 rounded-xl text-white/65 hover:bg-white/[0.06] hover:text-white transition-colors duration-150 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender`}
             >
-              <HelpCircle className="w-[17px] h-[17px] shrink-0" />
+              <HelpCircle className="w-[18px] h-[18px] shrink-0 text-white/55 group-hover:text-white/90 transition-colors" />
               {!sidebarCollapsed && (
                 <span className="font-label text-label-md truncate">
-                  Help and support
+                  Help &amp; Support
                 </span>
               )}
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5 p-2 rounded-xl bg-[#151B32] border border-white/10">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#795BFF] to-[#4D8DFF] text-white flex items-center justify-center font-label text-label-md shrink-0">
+          <button
+            type="button"
+            title={sidebarCollapsed ? `${user.name} · Settings` : "Open Settings"}
+            onClick={() => {
+              onSelectSection("settings");
+              setMobileDrawerOpen(false);
+            }}
+            className={`flex items-center gap-2.5 rounded-xl bg-[#151B32]/90 border border-white/10 hover:border-white/20 hover:bg-[#19213D] transition-colors duration-150 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender ${
+              sidebarCollapsed ? "justify-center p-1.5" : "p-2.5"
+            }`}
+          >
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#795BFF] to-[#4D8DFF] text-white flex items-center justify-center font-label text-label-md shrink-0 ring-1 ring-white/20">
               {user.initials}
             </div>
             {!sidebarCollapsed && (
@@ -599,28 +980,36 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   {user.name}
                 </span>
                 <span className="font-label text-label-sm text-white/55 truncate">
-                  {user.email}
+                  {isGuestSession ? "Guest session" : user.email}
                 </span>
               </div>
             )}
-          </div>
+          </button>
         </div>
       </aside>
 
-      {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* Main Column (Independently Scrollable) */}
+      <div
+        ref={mainScrollRef}
+        className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto overscroll-y-contain"
+      >
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-20 h-16 bg-white/90 backdrop-blur-md border-b border-outline px-gutter-md lg:px-gutter-lg flex items-center justify-between gap-gutter-md">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 shrink-0 h-16 bg-white/92 backdrop-blur-md border-b border-outline px-gutter-md lg:px-gutter-lg flex items-center justify-between gap-gutter-sm sm:gap-gutter-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               aria-label="Open navigation"
               onClick={() => setMobileDrawerOpen(true)}
-              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl bg-surface-card text-on-surface border border-outline hover:bg-surface-hover transition-colors duration-150"
+              className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl bg-surface-card text-on-surface border border-outline hover:bg-surface-hover transition-colors duration-150 shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <BrandMark size="xs" className="lg:hidden" />
+            <BrandMark
+              variant="emblem"
+              surface="light"
+              size="xs"
+              className="lg:hidden"
+            />
             <div className="flex items-center gap-2 min-w-0">
               <nav
                 aria-label="Breadcrumb"
@@ -635,14 +1024,14 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 </button>
                 <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </nav>
-              <h1 className="font-headline text-title-lg text-primary truncate">
+              <h1 className="font-headline text-title-md sm:text-title-lg text-primary truncate">
                 {currentTitle}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-gutter-sm sm:gap-gutter-md">
-            {/* Global Search */}
+          <div className="flex items-center gap-2 sm:gap-gutter-md">
+            {/* Desktop Global Search */}
             <div
               ref={searchBoxRef}
               className="relative hidden md:block w-64 lg:w-80"
@@ -654,16 +1043,29 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   aria-hidden="true"
                 />
                 <input
-                  type="search"
+                  ref={searchInputRef}
+                  type="text"
                   value={searchQuery}
                   onFocus={() => setSearchFocused(true)}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
                     setSearchFocused(true);
                   }}
-                  placeholder="Search chats, documents, prompts..."
-                  className="w-full rounded-xl bg-surface border border-outline pl-9 pr-3 py-1.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all duration-150"
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Search workspace (press /)"
+                  aria-label="Search conversations, documents, summaries, and templates"
+                  className="w-full rounded-xl bg-surface border border-outline pl-9 pr-8 py-1.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all duration-150"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-2.5 p-0.5 rounded text-on-surface-muted hover:text-primary"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </label>
 
               <AnimatePresence>
@@ -673,49 +1075,55 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute left-0 right-0 mt-2 bg-surface-card border border-outline rounded-xl shadow-lg p-1.5 z-30"
+                    className="absolute left-0 right-0 z-30"
                   >
-                    {searchResults.length === 0 ? (
-                      <div className="px-3 py-2 font-body text-body-md text-on-surface-muted">
-                        No matching workspace items.
-                      </div>
-                    ) : (
-                      searchResults.map((item) => (
-                        <button
-                          key={`${item.section}-${item.id}`}
-                          type="button"
-                          onClick={() =>
-                            handleNavigateWithTarget(item.section, item.targetId)
-                          }
-                          className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors"
-                        >
-                          <span className="font-body text-body-md text-on-surface truncate">
-                            {item.label}
-                          </span>
-                          <span className="font-label text-label-sm text-on-surface-muted shrink-0">
-                            {item.meta}
-                          </span>
-                        </button>
-                      ))
-                    )}
+                    {renderSearchDropdown()}
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
 
-            {/* Notifications */}
+            {/* Mobile Search Toggle */}
+            <button
+              type="button"
+              aria-label="Search workspace"
+              aria-expanded={mobileSearchOpen}
+              onClick={() => {
+                setMobileSearchOpen((v) => !v);
+                setNotifOpen(false);
+                setProfileOpen(false);
+                window.setTimeout(
+                  () => mobileSearchInputRef.current?.focus(),
+                  60
+                );
+              }}
+              className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl bg-surface-card text-on-surface-muted border border-outline hover:bg-surface-hover hover:text-on-surface transition-colors"
+            >
+              <Search className="w-[18px] h-[18px]" />
+            </button>
+
+            {/* Notifications Center */}
             <div ref={notifRef} className="relative">
               <button
                 type="button"
-                aria-label="Notifications"
+                aria-label={
+                  unreadCount > 0
+                    ? `Notifications (${unreadCount} unread)`
+                    : "Notifications"
+                }
                 aria-expanded={notifOpen}
                 onClick={() => {
                   setNotifOpen((o) => !o);
                   setProfileOpen(false);
                 }}
-                className="relative inline-flex items-center justify-center w-9 h-9 rounded-xl bg-surface-card text-on-surface-muted border border-outline hover:bg-surface-hover hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-colors duration-150"
+                className="relative inline-flex items-center justify-center w-10 h-10 rounded-xl bg-surface-card text-on-surface-muted border border-outline hover:bg-surface-hover hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-indigo transition-colors duration-150"
               >
                 <Bell className="w-[18px] h-[18px]" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-electric-violet to-electric-blue text-white font-label text-[10px] font-semibold flex items-center justify-center shadow-sm tabular-nums">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
               </button>
 
               <AnimatePresence>
@@ -725,35 +1133,107 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute right-0 mt-2 w-80 bg-surface-card border border-outline rounded-xl shadow-lg p-gutter-md z-30"
+                    className="fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto top-16 sm:top-auto sm:mt-2 sm:w-96 bg-surface-card border border-outline rounded-xl shadow-xl p-gutter-md z-30 flex flex-col gap-3 max-h-[75vh]"
                   >
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-outline">
-                      <span className="font-title text-title-md text-on-surface">
-                        Notifications
-                      </span>
-                      <span className="font-label text-label-md text-on-surface-muted tabular-nums">
-                        {notifications.length} updates
-                      </span>
-                    </div>
-                    <ul className="flex flex-col gap-2.5">
-                      {notifications.map((n) => (
-                        <li key={n.id} className="flex items-start gap-2.5">
-                          {n.type === "success" ? (
-                            <CheckCircle2 className="w-[18px] h-[18px] text-success mt-0.5 shrink-0" />
-                          ) : (
-                            <Sparkles className="w-[18px] h-[18px] text-brand-indigo mt-0.5 shrink-0" />
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-outline">
+                      <div className="flex items-center gap-2">
+                        <span className="font-title text-title-md text-on-surface">
+                          Notifications
+                        </span>
+                        {unreadCount > 0 && (
+                          <span className="font-label text-label-sm px-2 py-0.5 rounded-full bg-primary-container text-brand-indigo tabular-nums">
+                            {unreadCount} new
+                          </span>
+                        )}
+                      </div>
+                      {notifications.length > 0 && (
+                        <div className="flex items-center gap-2">
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={onMarkAllNotificationsRead}
+                              title="Mark all as read"
+                              className="inline-flex items-center gap-1 font-label text-label-sm text-brand-indigo hover:underline"
+                            >
+                              <CheckCheck className="w-3.5 h-3.5" />
+                              <span>Read all</span>
+                            </button>
                           )}
-                          <div className="flex flex-col">
-                            <span className="font-body text-body-md text-on-surface">
-                              {n.title}
-                            </span>
-                            <span className="font-label text-label-md text-on-surface-muted">
-                              {n.subtitle}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+                          <button
+                            type="button"
+                            onClick={onClearNotifications}
+                            title="Clear all notifications"
+                            className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-muted hover:text-error"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Clear</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {notifications.length === 0 ? (
+                      <EmptyState
+                        compact
+                        icon={Bell}
+                        title="No notifications yet"
+                        description="Document indexing updates, generated summaries, and error alerts appear here in real time."
+                      />
+                    ) : (
+                      <ul className="flex flex-col gap-1.5 overflow-y-auto pr-0.5">
+                        {notifications.map((n) => (
+                          <li key={n.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!n.read) onMarkNotificationRead(n.id);
+                                if (n.targetSection) {
+                                  handleNavigateWithTarget(
+                                    n.targetSection,
+                                    n.targetId || undefined
+                                  );
+                                  setNotifOpen(false);
+                                }
+                              }}
+                              className={`w-full text-left flex items-start gap-2.5 p-2.5 rounded-xl transition-colors ${
+                                n.read
+                                  ? "hover:bg-surface-hover/70"
+                                  : "bg-primary-container/45 hover:bg-primary-container/70"
+                              }`}
+                            >
+                              {n.type === "success" ? (
+                                <CheckCircle2 className="w-[18px] h-[18px] text-success mt-0.5 shrink-0" />
+                              ) : n.type === "error" ? (
+                                <AlertCircle className="w-[18px] h-[18px] text-error mt-0.5 shrink-0" />
+                              ) : (
+                                <Sparkles className="w-[18px] h-[18px] text-brand-indigo mt-0.5 shrink-0" />
+                              )}
+                              <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-title text-label-lg text-on-surface truncate">
+                                    {n.title}
+                                  </span>
+                                  {!n.read && (
+                                    <span
+                                      aria-label="Unread"
+                                      className="w-2 h-2 rounded-full bg-electric-violet shrink-0"
+                                    />
+                                  )}
+                                </div>
+                                {n.subtitle && (
+                                  <span className="font-body text-label-md text-on-surface-muted line-clamp-2">
+                                    {n.subtitle}
+                                  </span>
+                                )}
+                                <span className="font-label text-label-sm text-on-surface-muted/80 tabular-nums">
+                                  {n.createdAt}
+                                </span>
+                              </div>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -769,7 +1249,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   setProfileOpen((o) => !o);
                   setNotifOpen(false);
                 }}
-                className="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-surface-card border border-outline hover:bg-surface-hover transition-colors duration-150"
+                className="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-full bg-surface-card border border-outline hover:bg-surface-hover transition-colors duration-150"
               >
                 <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#795BFF] to-[#4D8DFF] text-white flex items-center justify-center font-label text-label-md">
                   {user.initials}
@@ -787,16 +1267,34 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute right-0 mt-2 w-56 bg-surface-card border border-outline rounded-xl shadow-lg p-1.5 z-30"
+                    className="absolute right-0 mt-2 w-60 bg-surface-card border border-outline rounded-xl shadow-xl p-1.5 z-30"
                   >
                     <div className="px-3 py-2 border-b border-outline mb-1">
-                      <p className="font-label text-label-lg text-on-surface">
+                      <p className="font-label text-label-lg text-on-surface truncate">
                         {user.name}
                       </p>
-                      <p className="font-label text-label-md text-on-surface-muted truncate">
-                        {user.email}
+                      <p className="font-label text-label-sm text-on-surface-muted truncate">
+                        {isGuestSession
+                          ? "Guest Session (Isolated)"
+                          : user.email}
                       </p>
                     </div>
+                    {isGuestSession ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          setAuthError(null);
+                          setAuthModalOpen(true);
+                        }}
+                        className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-brand-indigo hover:bg-primary-container/60 transition-colors"
+                      >
+                        <LogIn className="w-[18px] h-[18px]" />
+                        <span className="font-label text-label-md">
+                          Sign in / Create account
+                        </span>
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => {
@@ -814,13 +1312,26 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                       type="button"
                       onClick={() => {
                         setProfileOpen(false);
+                        onOpenSecurity();
+                      }}
+                      className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface hover:bg-surface-hover transition-colors"
+                    >
+                      <ShieldCheck className="w-[18px] h-[18px] text-on-surface-muted" />
+                      <span className="font-body text-body-md">
+                        Privacy &amp; Security
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
                         setHelpOpen(true);
                       }}
                       className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface hover:bg-surface-hover transition-colors"
                     >
                       <HelpCircle className="w-[18px] h-[18px] text-on-surface-muted" />
                       <span className="font-body text-body-md">
-                        Documentation
+                        Help &amp; Support
                       </span>
                     </button>
                     <button
@@ -836,6 +1347,19 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                         Public homepage
                       </span>
                     </button>
+                    {!isGuestSession && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          onSignOut();
+                        }}
+                        className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-error hover:bg-error-container/60 transition-colors mt-1 border-t border-outline"
+                      >
+                        <LogOut className="w-[18px] h-[18px]" />
+                        <span className="font-body text-body-md">Sign out</span>
+                      </button>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -843,118 +1367,428 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           </div>
         </header>
 
+        {/* Expandable Mobile Global Search Bar */}
+        <AnimatePresence>
+          {mobileSearchOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.15 }}
+              className="md:hidden sticky top-16 z-20 bg-surface-card border-b border-outline px-gutter-md py-3 shadow-md"
+            >
+              <div className="relative flex items-center">
+                <Search
+                  className="w-4 h-4 text-on-surface-muted absolute left-3 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Search chats, documents, summaries..."
+                  aria-label="Mobile workspace search"
+                  className="w-full rounded-xl bg-surface border border-outline pl-9 pr-16 py-2 font-body text-body-md text-on-surface focus:bg-surface-card focus:border-brand-indigo focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-10 p-1 text-on-surface-muted hover:text-primary"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Close mobile search"
+                  onClick={() => setMobileSearchOpen(false)}
+                  className="absolute right-2 px-2 py-1 rounded-lg font-label text-label-sm text-brand-indigo"
+                >
+                  Done
+                </button>
+              </div>
+              {searchQuery.trim() && renderSearchDropdown()}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Main Workspace Content */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-gutter-md lg:px-gutter-xl py-gutter-lg lg:py-gutter-xl">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeSection}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: EASE_CINEMATIC }}
-            >
-              {activeSection === "overview" && (
-                <OverviewView
-                  userName={user.name}
-                  hydrating={hydrating}
-                  activities={activities}
-                  onNavigate={handleNavigateWithTarget}
-                  onQuickLaunch={handleQuickLaunch}
-                />
-              )}
+          <Suspense
+            fallback={
+              <div className="py-20 flex justify-center">
+                <BrandedLoader label={`Loading ${currentTitle}...`} />
+              </div>
+            }
+          >
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeSection}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: EASE_CINEMATIC }}
+              >
+                {activeSection === "overview" && (
+                  <OverviewView
+                    userName={user.name}
+                    hydrating={hydrating}
+                    insights={insights}
+                    activities={activities}
+                    onNavigate={handleNavigateWithTarget}
+                    onQuickLaunch={handleQuickLaunch}
+                  />
+                )}
 
-              {activeSection === "ai-chat" && (
-                <AiChatView
-                  conversations={conversations}
-                  activeConversationId={activeConversationId}
-                  defaultThinking={user.defaultThinking}
-                  pendingPrompt={pendingChatPrompt}
-                  onConsumePendingPrompt={() => setPendingChatPrompt(null)}
-                  onSelectConversation={onSelectConversation}
-                  onNewConversation={() => onNewConversation()}
-                  onDeleteConversation={onDeleteConversation}
-                  onUpdateConversation={onUpdateConversation}
-                />
-              )}
+                {activeSection === "ai-chat" && (
+                  <AiChatView
+                    conversations={conversations}
+                    activeConversationId={activeConversationId}
+                    defaultThinking={user.defaultThinking}
+                    pendingPrompt={pendingChatPrompt}
+                    authFetch={authFetch}
+                    onConsumePendingPrompt={() => setPendingChatPrompt(null)}
+                    onSelectConversation={onSelectConversation}
+                    onNewConversation={onNewConversation}
+                    onDeleteConversation={onDeleteConversation}
+                    onUpdateConversation={(conv) => {
+                      onUpdateConversation(conv);
+                      void onRefreshInsights();
+                    }}
+                  />
+                )}
 
-              {activeSection === "document-intelligence" && (
-                <DocumentIntelligenceView
-                  documents={documents}
-                  initialSelectedDocId={selectedDocId}
-                  pendingQuery={pendingDocQuery}
-                  integrationStatus={integrationStatus}
-                  onConsumePendingQuery={() => setPendingDocQuery(null)}
-                  onAddDocument={(doc) => {
-                    onAddDocument(doc);
-                    onAddNotification({
-                      id: `notif-${Date.now()}`,
-                      title: `${doc.name} indexed`,
-                      subtitle: `${doc.chunkCount} chunks ready for Q&A · Just now`,
-                      type: "success",
-                    });
-                  }}
-                  onRemoveDocument={onRemoveDocument}
-                />
-              )}
+                {activeSection === "document-intelligence" && (
+                  <DocumentIntelligenceView
+                    documents={documents}
+                    initialSelectedDocId={selectedDocId}
+                    pendingQuery={pendingDocQuery}
+                    integrationStatus={integrationStatus}
+                    authFetch={authFetch}
+                    onConsumePendingQuery={() => setPendingDocQuery(null)}
+                    onAddDocument={(doc) => {
+                      onAddDocument(doc);
+                      onAddNotification({
+                        id: `notif-${Date.now()}`,
+                        title: `${doc.name} indexed`,
+                        subtitle: `${doc.chunkCount} chunks ready for Q&A`,
+                        type: "success",
+                        targetSection: "document-intelligence",
+                        targetId: doc.id,
+                      });
+                      onShowToast({
+                        title: "Document indexed",
+                        description: `${doc.name} is ready for grounded Q&A.`,
+                        variant: "success",
+                      });
+                    }}
+                    onIndexingError={(docName, errorText) => {
+                      onAddNotification({
+                        id: `notif-err-${Date.now()}`,
+                        title: `Indexing failed: ${docName}`,
+                        subtitle: errorText,
+                        type: "error",
+                        targetSection: "document-intelligence",
+                      });
+                    }}
+                    onRemoveDocument={onRemoveDocument}
+                  />
+                )}
 
-              {activeSection === "ai-summarizer" && (
-                <AiSummarizerView
-                  summaries={summaries}
-                  initialSelectedSummaryId={selectedSummaryId}
-                  pendingText={pendingSummaryText}
-                  onConsumePendingText={() => setPendingSummaryText(null)}
-                  onSaveSummary={(sum) => {
-                    onSaveSummary(sum);
-                    onAddNotification({
-                      id: `notif-${Date.now()}`,
-                      title: "Summary generated",
-                      subtitle: `${sum.title} · Just now`,
-                      type: "indigo",
-                    });
-                  }}
-                />
-              )}
+                {activeSection === "ai-summarizer" && (
+                  <AiSummarizerView
+                    summaries={summaries}
+                    initialSelectedSummaryId={selectedSummaryId}
+                    pendingText={pendingSummaryText}
+                    authFetch={authFetch}
+                    onConsumePendingText={() => setPendingSummaryText(null)}
+                    onSaveSummary={(sum) => {
+                      onSaveSummary(sum);
+                      onAddNotification({
+                        id: `notif-${Date.now()}`,
+                        title: "Summary generated",
+                        subtitle: sum.title,
+                        type: "indigo",
+                        targetSection: "ai-summarizer",
+                        targetId: sum.id,
+                      });
+                      onShowToast({
+                        title: "Summary saved",
+                        description: sum.title,
+                        variant: "success",
+                      });
+                    }}
+                  />
+                )}
 
-              {activeSection === "content-analysis" && (
-                <ContentAnalysisView
-                  pendingText={pendingAnalysisText}
-                  onConsumePendingText={() => setPendingAnalysisText(null)}
-                />
-              )}
+                {activeSection === "content-analysis" && (
+                  <ContentAnalysisView
+                    pendingText={pendingAnalysisText}
+                    authFetch={authFetch}
+                    onConsumePendingText={() => setPendingAnalysisText(null)}
+                    onSaveAnalysis={(rec) => {
+                      onRecordAnalysis();
+                      onAddNotification({
+                        id: `notif-${Date.now()}`,
+                        title: "Content analysis complete",
+                        subtitle: `${rec.sentimentLabel} · ${rec.themes.length} themes`,
+                        type: "indigo",
+                        targetSection: "content-analysis",
+                      });
+                    }}
+                  />
+                )}
 
-              {activeSection === "prompt-studio" && (
-                <PromptStudioView
-                  templates={templates}
-                  pendingPrompt={pendingStudioPrompt}
-                  onConsumePendingPrompt={() => setPendingStudioPrompt(null)}
-                  onAddTemplate={onAddTemplate}
-                />
-              )}
+                {activeSection === "prompt-studio" && (
+                  <PromptStudioView
+                    templates={templates}
+                    pendingPrompt={pendingStudioPrompt}
+                    authFetch={authFetch}
+                    onConsumePendingPrompt={() => setPendingStudioPrompt(null)}
+                    onAddTemplate={(tpl) => {
+                      onAddTemplate(tpl);
+                      onShowToast({
+                        title: "Prompt template saved",
+                        description: tpl.name,
+                        variant: "success",
+                      });
+                    }}
+                  />
+                )}
 
-              {activeSection === "conversation-history" && (
-                <ConversationHistoryView
-                  conversations={conversations}
-                  documents={documents}
-                  summaries={summaries}
-                  onOpenItem={handleNavigateWithTarget}
-                  onDeleteConversation={onDeleteConversation}
-                />
-              )}
+                {activeSection === "conversation-history" && (
+                  <ConversationHistoryView
+                    conversations={conversations}
+                    documents={documents}
+                    summaries={summaries}
+                    onOpenItem={handleNavigateWithTarget}
+                    onDeleteConversation={onDeleteConversation}
+                  />
+                )}
 
-              {activeSection === "settings" && (
-                <SettingsView
-                  user={user}
-                  integrationStatus={integrationStatus}
-                  onUpdateUser={onUpdateUser}
-                  onResetWorkspace={onResetWorkspace}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+                {activeSection === "settings" && (
+                  <SettingsView
+                    user={user}
+                    isGuestSession={isGuestSession}
+                    integrationStatus={integrationStatus}
+                    onUpdateUser={onUpdateUser}
+                    onResetWorkspace={onResetWorkspace}
+                    onOpenSecurity={onOpenSecurity}
+                    onOpenAuth={() => {
+                      setAuthError(null);
+                      setAuthModalOpen(true);
+                    }}
+                    onSignOut={onSignOut}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </Suspense>
         </main>
       </div>
 
-      {/* Help & Documentation Modal */}
+      {/* Accessible Toast Stack */}
+      <div
+        aria-live="polite"
+        aria-label="Notifications"
+        className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"
+      >
+        <AnimatePresence>
+          {toasts.map((toast) => (
+            <motion.div
+              key={toast.id}
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ duration: 0.18 }}
+              className="pointer-events-auto rounded-xl border border-outline bg-surface-card shadow-lg p-3.5 flex items-start gap-2.5"
+            >
+              {toast.variant === "success" ? (
+                <CheckCircle2 className="w-4 h-4 text-success mt-0.5 shrink-0" />
+              ) : toast.variant === "error" ? (
+                <AlertCircle className="w-4 h-4 text-error mt-0.5 shrink-0" />
+              ) : (
+                <Info className="w-4 h-4 text-brand-indigo mt-0.5 shrink-0" />
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="font-title text-label-lg text-primary truncate">
+                  {toast.title}
+                </p>
+                {toast.description && (
+                  <p className="font-body text-label-md text-on-surface-muted truncate">
+                    {toast.description}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => onDismissToast(toast.id)}
+                className="p-0.5 rounded text-on-surface-muted hover:text-primary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+
+      {/* Sign In / Create Account Modal inside Workspace */}
+      <AnimatePresence>
+        {authModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 bg-[#0B1020]/70 backdrop-blur-sm flex items-center justify-center p-gutter-md"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ws-auth-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setAuthModalOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.22, ease: EASE_CINEMATIC }}
+              className="bg-surface-card border border-outline rounded-2xl shadow-2xl w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <BrandMark variant="lockup" surface="light" size="md" />
+                  <div>
+                    <h2
+                      id="ws-auth-title"
+                      className="font-headline text-headline-md text-primary"
+                    >
+                      {authMode === "login" ? "Sign in" : "Create account"}
+                    </h2>
+                    <p className="font-body text-body-md text-on-surface-muted">
+                      Sync workspace history under your account.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close sign in dialog"
+                  onClick={() => setAuthModalOpen(false)}
+                  className="p-1.5 rounded-lg text-on-surface-muted hover:bg-surface-hover"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface border border-outline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("login");
+                    setAuthError(null);
+                  }}
+                  className={`py-2 rounded-lg font-label text-label-md transition-colors ${
+                    authMode === "login"
+                      ? "bg-[#0B1020] text-white"
+                      : "text-on-surface-muted hover:text-on-surface"
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("register");
+                    setAuthError(null);
+                  }}
+                  className={`py-2 rounded-lg font-label text-label-md transition-colors ${
+                    authMode === "register"
+                      ? "bg-[#0B1020] text-white"
+                      : "text-on-surface-muted hover:text-on-surface"
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleInlineAuthSubmit}
+                noValidate
+                className="flex flex-col gap-3.5"
+              >
+                {authMode === "register" && (
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-md text-on-surface">
+                      Full name
+                    </span>
+                    <input
+                      type="text"
+                      value={authName}
+                      onChange={(e) => setAuthName(e.target.value)}
+                      placeholder="Alex Rivera"
+                      className="rounded-xl bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+                    />
+                  </label>
+                )}
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md text-on-surface">
+                    Work email
+                  </span>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    className="rounded-xl bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-md text-on-surface">
+                    Password
+                  </span>
+                  <input
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="rounded-xl bg-surface border border-outline px-3 py-2 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+                  />
+                </label>
+
+                {authError && (
+                  <p
+                    role="alert"
+                    className="px-3 py-2 rounded-xl bg-error-container text-on-error-container font-body text-body-md"
+                  >
+                    {authError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-60"
+                >
+                  {authSubmitting
+                    ? "Authenticating..."
+                    : authMode === "register"
+                    ? "Create Account"
+                    : "Sign In"}
+                </button>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Help & Support Modal */}
       <AnimatePresence>
         {helpOpen && (
           <motion.div
@@ -979,17 +1813,17 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  <BrandMark size="md" />
+                  <BrandMark variant="emblem" surface="light" size="md" />
                   <h2
                     id="help-modal-title"
                     className="font-headline text-headline-md text-primary"
                   >
-                    Architecture &amp; Guide
+                    Help &amp; Support
                   </h2>
                 </div>
                 <button
                   type="button"
-                  aria-label="Close guide"
+                  aria-label="Close help dialog"
                   onClick={() => setHelpOpen(false)}
                   className="p-1.5 rounded-lg text-on-surface-muted hover:bg-surface-hover"
                 >
@@ -999,12 +1833,12 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               <ul className="space-y-2.5 font-body text-body-md text-on-surface">
                 <li>
                   <strong>AI Chat:</strong> Real-time Groq SSE streaming
-                  dialogue with PostgreSQL conversation memory.
+                  dialogue with account-isolated conversation memory.
                 </li>
                 <li>
-                  <strong>Document Intelligence:</strong> Private document storage,
-                  Cloudflare BGE-M3 embeddings (1024d), and pgvector retrieval with
-                  source citations.
+                  <strong>Document Intelligence:</strong> Private document
+                  storage, Cloudflare BGE-M3 embeddings (1024d), and pgvector
+                  retrieval with source citations.
                 </li>
                 <li>
                   <strong>AI Summarizer &amp; Content Analysis:</strong>{" "}
@@ -1016,7 +1850,17 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   structured variable templates executed via Groq API.
                 </li>
               </ul>
-              <div className="flex justify-end pt-3 border-t border-outline">
+              <div className="flex items-center justify-between pt-3 border-t border-outline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHelpOpen(false);
+                    onOpenSecurity();
+                  }}
+                  className="font-label text-label-md text-brand-indigo hover:underline"
+                >
+                  Privacy &amp; Security Trust Center
+                </button>
                 <button
                   type="button"
                   onClick={() => setHelpOpen(false)}

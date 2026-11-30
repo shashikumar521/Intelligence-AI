@@ -1,12 +1,14 @@
 import React, { useState } from "react";
 import {
   FileText,
+  History,
   MessageSquare,
   Search,
   Sparkles,
   Trash2,
 } from "lucide-react";
 import { BrandMark } from "../BrandMark";
+import { EmptyState } from "../EmptyState";
 import type {
   Conversation,
   SummaryRecord,
@@ -18,7 +20,7 @@ interface ConversationHistoryViewProps {
   conversations: Conversation[];
   documents: WorkspaceDocument[];
   summaries: SummaryRecord[];
-  onOpenItem: (section: WorkspaceSection, targetId: string) => void;
+  onOpenItem: (section: WorkspaceSection, targetId?: string) => void;
   onDeleteConversation: (id: string) => void;
 }
 
@@ -69,7 +71,7 @@ export const ConversationHistoryView: React.FC<
     <div className="flex flex-col gap-gutter-lg">
       <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
         <BrandMark size="sm" />
-        <label className="relative flex items-center flex-1 min-w-[240px]">
+        <label className="relative flex items-center flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-on-surface-muted absolute left-3 pointer-events-none" />
           <input
             type="search"
@@ -107,11 +109,42 @@ export const ConversationHistoryView: React.FC<
 
       <div className="bg-surface-card border border-outline rounded-xl shadow-sm divide-y divide-outline overflow-hidden">
         {totalResults === 0 ? (
-          <div className="p-gutter-xl text-center font-body text-body-md text-on-surface-muted">
-            {query.trim()
-              ? `No workspace history matches "${query}".`
-              : "No workspace items in this category yet."}
-          </div>
+          <EmptyState
+            icon={History}
+            title={
+              query.trim()
+                ? `No history matched "${query}"`
+                : "Your conversations will appear here once you start exploring."
+            }
+            description={
+              query.trim()
+                ? "Try another keyword or clear your search filter."
+                : "Every chat thread, indexed document, and saved summary in your workspace is organized here for instant recall."
+            }
+            primaryAction={
+              query.trim()
+                ? {
+                    label: "Clear Filter",
+                    onClick: () => {
+                      setQuery("");
+                      setFilter("all");
+                    },
+                  }
+                : {
+                    label: "Start AI Chat",
+                    onClick: () => onOpenItem("ai-chat"),
+                    icon: MessageSquare,
+                  }
+            }
+            secondaryAction={
+              !query.trim()
+                ? {
+                    label: "Upload Document",
+                    onClick: () => onOpenItem("document-intelligence"),
+                  }
+                : undefined
+            }
+          />
         ) : (
           <>
             {matchingConvs.map((conv) => (
@@ -136,16 +169,14 @@ export const ConversationHistoryView: React.FC<
                     </span>
                   </div>
                 </button>
-                {conversations.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`Delete ${conv.title}`}
-                    onClick={() => onDeleteConversation(conv.id)}
-                    className="p-2 rounded-lg text-on-surface-muted hover:text-error"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={`Delete ${conv.title}`}
+                  onClick={() => onDeleteConversation(conv.id)}
+                  className="p-2 rounded-lg text-on-surface-muted hover:text-error shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             ))}
 

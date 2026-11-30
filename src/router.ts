@@ -32,6 +32,14 @@ export function parseLocationPath(pathname: string): {
       ? pathname.slice(0, -1)
       : pathname;
 
+  if (
+    normalized === "/security" ||
+    normalized === "/privacy" ||
+    normalized === "/trust"
+  ) {
+    return { route: "privacy-security", section: "overview" };
+  }
+
   if (normalized in PATH_TO_SECTION) {
     return { route: "workspace", section: PATH_TO_SECTION[normalized] };
   }
@@ -45,6 +53,7 @@ export function getPathForRoute(
   route: AppRoute,
   section: WorkspaceSection = "overview"
 ): string {
+  if (route === "privacy-security") return "/security";
   if (route === "home") return "/";
   return SECTION_TO_PATH[section] || "/app";
 }

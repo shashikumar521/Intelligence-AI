@@ -5,16 +5,20 @@ import {
   ChevronDown,
   Copy,
   FileText,
+  MessageSquare,
   Paperclip,
   Plus,
+  RotateCcw,
   Send,
   SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
 import { BrandMark } from "../BrandMark";
+import { EmptyState } from "../EmptyState";
 import { BrandedLoader, EASE_CINEMATIC } from "../MotionPrimitives";
 import { MarkdownRenderer } from "../MarkdownRenderer";
+import { formatUserFacingError, parseApiErrorResponse } from "../../utils/errors";
 import type { ChatMessage, Conversation, ThinkingDepth } from "../../types";
 
 interface AiChatViewProps {
@@ -22,9 +26,10 @@ interface AiChatViewProps {
   activeConversationId: string;
   defaultThinking: ThinkingDepth;
   pendingPrompt?: string | null;
+  authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onConsumePendingPrompt: () => void;
   onSelectConversation: (id: string) => void;
-  onNewConversation: () => void;
+  onNewConversation: () => Conversation;
   onDeleteConversation: (id: string) => void;
   onUpdateConversation: (conv: Conversation) => void;
 }
@@ -40,6 +45,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   activeConversationId,
   defaultThinking,
   pendingPrompt,
+  authFetch,
   onConsumePendingPrompt,
   onSelectConversation,
   onNewConversation,
@@ -64,6 +70,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   } | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -71,6 +78,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   useEffect(() => {
     setSystemInstruction(activeConv?.systemInstruction || "");
     setErrorMsg(null);
+    setLastFailedPrompt(null);
   }, [activeConv?.id]);
 
   useEffect(() => {
@@ -80,6 +88,13 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMsg("Attachment exceeds the 2 MB limit.");
+      e.target.value = "";
+      return;
+    }
+
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
     const allowedTextExts = new Set([
       "txt",
@@ -124,9 +139,12 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim();
-    if ((!trimmed && !attachedDoc) || streaming || !activeConv) return;
+    if ((!trimmed && !attachedDoc) || streaming) return;
+
+    const targetConv = activeConv || onNewConversation();
 
     setErrorMsg(null);
+    setLastFailedPrompt(null);
     setInput("");
     const currentAttachment = attachedDoc;
     setAttachedDoc(null);
@@ -161,16 +179,16 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
     const titleSeed = trimmed || currentAttachment?.name || "New Conversation";
     const nextTitle =
-      activeConv.messages.length === 0
+      targetConv.messages.length === 0
         ? titleSeed.slice(0, 52) + (titleSeed.length > 52 ? "..." : "")
-        : activeConv.title;
+        : targetConv.title;
 
     const updatedWithUser: Conversation = {
-      ...activeConv,
+      ...targetConv,
       title: nextTitle,
       updatedAt: `Today, ${nowLabel}`,
       systemInstruction,
-      messages: [...activeConv.messages, userMessage, placeholderAssistant],
+      messages: [...targetConv.messages, userMessage, placeholderAssistant],
     };
 
     onUpdateConversation(updatedWithUser);
@@ -178,7 +196,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
     try {
       const historyPayload = [
-        ...activeConv.messages.map((m) => ({
+        ...targetConv.messages.map((m) => ({
           id: m.id,
           role: m.role,
           text: m.text,
@@ -190,11 +208,11 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         },
       ];
 
-      const response = await fetch("/api/chat/stream", {
+      const response = await authFetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          conversationId: activeConv.id,
+          conversationId: targetConv.id,
           title: nextTitle,
           messages: historyPayload,
           systemInstruction,
@@ -204,8 +222,11 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       });
 
       if (!response.ok || !response.body) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || `Request failed (${response.status})`);
+        const parsedErr = await parseApiErrorResponse(
+          response,
+          `Request failed (${response.status})`
+        );
+        throw new Error(parsedErr.message);
       }
 
       const reader = response.body.getReader();
@@ -254,9 +275,8 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         });
       }
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to stream response.";
-      setErrorMsg(msg);
+      setErrorMsg(formatUserFacingError(err, "Failed to stream response."));
+      setLastFailedPrompt(trimmed);
       onUpdateConversation({
         ...updatedWithUser,
         messages: updatedWithUser.messages.filter(
@@ -269,12 +289,12 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   };
 
   useEffect(() => {
-    if (pendingPrompt && activeConv && !streaming) {
+    if (pendingPrompt && !streaming) {
       const prompt = pendingPrompt;
       onConsumePendingPrompt();
-      sendMessage(prompt);
+      void sendMessage(prompt);
     }
-  }, [pendingPrompt, activeConv?.id]);
+  }, [pendingPrompt]);
 
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard?.writeText(text);
@@ -293,6 +313,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
           <button
             type="button"
             onClick={() => setMobileThreadsOpen((o) => !o)}
+            aria-expanded={mobileThreadsOpen}
             className="lg:pointer-events-none flex items-center gap-2 text-left min-w-0"
           >
             <h2 className="font-headline text-title-lg text-primary">
@@ -325,33 +346,40 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             mobileThreadsOpen ? "flex" : "hidden lg:flex"
           } flex-col gap-1.5 max-h-[520px] overflow-y-auto`}
         >
-          {conversations.map((conv) => {
-            const isSelected = conv.id === activeConv?.id;
-            return (
-              <div
-                key={conv.id}
-                className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-all duration-150 ${
-                  isSelected
-                    ? "bg-primary-container/70 border-brand-indigo/35 text-primary"
-                    : "border-transparent hover:bg-surface-hover text-on-surface"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectConversation(conv.id);
-                    setMobileThreadsOpen(false);
-                  }}
-                  className="flex-1 min-w-0 text-left flex flex-col gap-0.5"
+          {conversations.length === 0 ? (
+            <EmptyState
+              compact
+              icon={MessageSquare}
+              title="No saved threads"
+              description="Send a message or click New to begin your first conversation."
+            />
+          ) : (
+            conversations.map((conv) => {
+              const isSelected = conv.id === activeConv?.id;
+              return (
+                <div
+                  key={conv.id}
+                  className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-all duration-150 ${
+                    isSelected
+                      ? "bg-primary-container/70 border-brand-indigo/35 text-primary"
+                      : "border-transparent hover:bg-surface-hover text-on-surface"
+                  }`}
                 >
-                  <span className="font-title text-title-md truncate">
-                    {conv.title}
-                  </span>
-                  <span className="font-label text-label-md text-on-surface-muted tabular-nums">
-                    {conv.messages.length} messages · {conv.updatedAt}
-                  </span>
-                </button>
-                {conversations.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectConversation(conv.id);
+                      setMobileThreadsOpen(false);
+                    }}
+                    className="flex-1 min-w-0 text-left flex flex-col gap-0.5"
+                  >
+                    <span className="font-title text-title-md truncate">
+                      {conv.title}
+                    </span>
+                    <span className="font-label text-label-md text-on-surface-muted tabular-nums">
+                      {conv.messages.length} messages · {conv.updatedAt}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     aria-label={`Delete ${conv.title}`}
@@ -360,17 +388,16 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
-                )}
-              </div>
-            );
-          })}
+                </div>
+              );
+            })
+          )}
         </div>
       </aside>
 
       {/* Main Chat Pane */}
-      <section className="lg:col-span-8 bg-surface-card border border-outline rounded-xl shadow-sm flex flex-col min-h-[560px] lg:min-h-[600px] max-h-[76vh] overflow-hidden">
-        {/* Chat Header */}
-        <header className="px-gutter-lg py-gutter-md border-b border-outline flex flex-wrap items-center justify-between gap-3 bg-white/80">
+      <section className="lg:col-span-8 bg-surface-card border border-outline rounded-xl shadow-sm flex flex-col min-h-[540px] lg:min-h-[600px] max-h-[78vh] overflow-hidden">
+        <header className="px-gutter-md sm:px-gutter-lg py-gutter-md border-b border-outline flex flex-wrap items-center justify-between gap-3 bg-white/80">
           <div className="flex items-center gap-3 min-w-0">
             <BrandMark size="sm" />
             <div className="flex flex-col min-w-0">
@@ -388,7 +415,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="chat-thinking-select" className="sr-only">
               Reasoning depth
             </label>
@@ -427,7 +454,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               transition={{ duration: 0.18 }}
               className="overflow-hidden border-b border-outline bg-surface"
             >
-              <div className="px-gutter-lg py-gutter-md flex flex-col gap-2">
+              <div className="px-gutter-md sm:px-gutter-lg py-gutter-md flex flex-col gap-2">
                 <label className="font-label text-label-md text-on-surface">
                   Custom System Instruction (optional)
                 </label>
@@ -444,35 +471,27 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         </AnimatePresence>
 
         {/* Messages Stream */}
-        <div className="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-md">
-          {activeConv?.messages.length === 0 ? (
-            <div className="my-auto flex flex-col items-center text-center gap-gutter-md py-8">
-              <BrandMark size="lg" />
-              <div className="max-w-md flex flex-col gap-1">
-                <h4 className="font-headline text-headline-md text-primary">
-                  Start a conversation
-                </h4>
-                <p className="font-body text-body-md text-on-surface-muted">
-                  Ask complex technical questions, attach text files for instant
-                  context, or brainstorm structured memos with real-time
-                  streaming.
-                </p>
-              </div>
-              <div className="flex flex-wrap justify-center gap-2 max-w-xl mt-2">
+        <div className="flex-1 overflow-y-auto p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
+          {!activeConv || activeConv.messages.length === 0 ? (
+            <EmptyState
+              title="Your next great conversation starts here."
+              description="Ask technical questions, attach UTF-8 text files for inline context, or choose a starter prompt below."
+            >
+              <div className="flex flex-wrap justify-center gap-2 max-w-xl mt-1">
                 {STARTER_PROMPTS.map((starter) => (
                   <button
                     key={starter}
                     type="button"
-                    onClick={() => sendMessage(starter)}
+                    onClick={() => void sendMessage(starter)}
                     className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150"
                   >
                     {starter}
                   </button>
                 ))}
               </div>
-            </div>
+            </EmptyState>
           ) : (
-            activeConv?.messages.map((msg) => {
+            activeConv.messages.map((msg) => {
               const isActiveStreamingMsg =
                 streaming && msg.role === "model" && msg.id === lastMessageId;
 
@@ -487,7 +506,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                   }`}
                 >
                   <div
-                    className={`max-w-[90%] sm:max-w-[85%] rounded-2xl px-gutter-md py-3 ${
+                    className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-gutter-md py-3 ${
                       msg.role === "user"
                         ? "bg-[#0B1020] text-white rounded-br-sm shadow-sm"
                         : "bg-surface border border-outline text-on-surface rounded-bl-sm"
@@ -545,18 +564,33 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Error Display */}
+        {/* Error Display with Retry */}
         {errorMsg && (
-          <div className="mx-gutter-lg mb-2 px-3.5 py-2 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
-            <span>{errorMsg}</span>
-            <button
-              type="button"
-              aria-label="Dismiss error"
-              onClick={() => setErrorMsg(null)}
-              className="p-0.5 rounded hover:bg-black/5"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div
+            role="alert"
+            className="mx-gutter-md sm:mx-gutter-lg mb-2 px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="flex-1 min-w-[200px]">{errorMsg}</span>
+            <div className="flex items-center gap-2">
+              {lastFailedPrompt && (
+                <button
+                  type="button"
+                  onClick={() => void sendMessage(lastFailedPrompt)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary font-label text-label-sm hover:bg-surface"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss error"
+                onClick={() => setErrorMsg(null)}
+                className="p-0.5 rounded hover:bg-black/5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -564,15 +598,17 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            sendMessage(input);
+            void sendMessage(input);
           }}
           className="p-gutter-md border-t border-outline bg-surface/50 flex flex-col gap-2"
         >
           {attachedDoc && (
-            <div className="inline-flex items-center gap-2 self-start px-3 py-1.5 rounded-xl bg-primary-container border border-brand-indigo/20 text-primary font-label text-label-md">
+            <div className="inline-flex items-center gap-2 self-start px-3 py-1.5 rounded-xl bg-primary-container border border-brand-indigo/20 text-primary font-label text-label-md max-w-full">
               <FileText className="w-3.5 h-3.5 text-brand-indigo shrink-0" />
-              <span className="truncate max-w-xs">{attachedDoc.name}</span>
-              <span className="text-on-surface-muted tabular-nums">
+              <span className="truncate max-w-[180px] sm:max-w-xs">
+                {attachedDoc.name}
+              </span>
+              <span className="text-on-surface-muted tabular-nums shrink-0">
                 · {attachedDoc.sizeLabel}
               </span>
               <button
@@ -586,7 +622,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             </div>
           )}
 
-          <div className="flex items-end gap-gutter-sm">
+          <div className="flex items-end gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -612,20 +648,22 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  sendMessage(input);
+                  void sendMessage(input);
                 }
               }}
               placeholder="Message Intelligence AI..."
               disabled={streaming}
-              className="flex-1 resize-none rounded-xl bg-surface-card border border-outline px-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
+              className="flex-1 min-w-0 resize-none rounded-xl bg-surface-card border border-outline px-3 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
             />
 
             <button
               type="submit"
               disabled={streaming || (!input.trim() && !attachedDoc)}
-              className="inline-flex items-center justify-center gap-1.5 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
             >
-              <span>{streaming ? "Streaming..." : "Send"}</span>
+              <span className="hidden sm:inline">
+                {streaming ? "Streaming..." : "Send"}
+              </span>
               <Send className="w-4 h-4" />
             </button>
           </div>

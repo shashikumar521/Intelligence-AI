@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from "react";
-import { BarChart3, Check, Copy, X } from "lucide-react";
+import { BarChart3, Check, Copy, RotateCcw, X } from "lucide-react";
 import { BrandMark } from "../BrandMark";
+import { EmptyState } from "../EmptyState";
 import { BrandedLoader } from "../MotionPrimitives";
+import { formatUserFacingError, parseApiErrorResponse } from "../../utils/errors";
 import type { AnalysisRecord } from "../../types";
 
 interface ContentAnalysisViewProps {
   pendingText?: string | null;
+  authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onConsumePendingText: () => void;
   onSaveAnalysis?: (record: AnalysisRecord) => void;
 }
 
 const SAMPLE_ANALYSIS_TEXT = `Customer Advisory Board Transcript Excerpt — Enterprise Rollout
 
-"Our engineering team adopted Intelligence AI six weeks ago. The SSE streaming chat feels remarkably responsive, and our analysts love that Document Intelligence shows exact excerpts from policy PDFs before we cite them in compliance reviews. However, onboarding new department leads takes longer than expected because prompt templates aren't shared across workspaces yet. If you add variable-driven prompt presets and folder-level document permissions in Q4, we plan to expand from 40 seats to all 320 operations staff."`;
+"Our engineering team adopted Intelligence AI six weeks ago. The SSE streaming chat feels remarkably responsive, and our analysts love that Document Intelligence shows exact excerpts from source files before we cite them in compliance reviews. However, onboarding new department leads takes longer than expected because prompt templates aren't shared across workspaces yet. If you add variable-driven prompt presets and folder-level document permissions next quarter, we plan to expand from 40 seats to all 320 operations staff."`;
 
 function getSentimentDotClass(label: string): string {
   const normalized = label.toLowerCase();
@@ -30,6 +33,7 @@ function getSentimentDotClass(label: string): string {
 
 export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
   pendingText,
+  authFetch,
   onConsumePendingText,
   onSaveAnalysis,
 }) => {
@@ -50,15 +54,24 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/analyze", {
+      const res = await authFetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: trimmed, focus }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Analysis failed.");
+        const parsedErr = await parseApiErrorResponse(res, "Analysis failed.");
+        throw new Error(parsedErr.message);
       }
+      const data = (await res.json()) as {
+        overview?: string;
+        sentimentLabel?: string;
+        sentimentRationale?: string;
+        readingAudience?: string;
+        themes?: Array<{ name: string; evidence: string }>;
+        entities?: Array<{ name: string; category: string }>;
+        recommendations?: string[];
+      };
 
       const record: AnalysisRecord = {
         id: `ana-${Date.now()}`,
@@ -78,9 +91,7 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
       setResult(record);
       onSaveAnalysis?.(record);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to analyze content."
-      );
+      setErrorMsg(formatUserFacingError(err, "Failed to analyze content."));
     } finally {
       setLoading(false);
     }
@@ -91,7 +102,7 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
       const t = pendingText;
       setText(t);
       onConsumePendingText();
-      runAnalysis(t);
+      void runAnalysis(t);
     }
   }, [pendingText]);
 
@@ -101,7 +112,9 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
       `Analysis Report (${result.sentimentLabel} · ${result.readingAudience})`,
       "",
       result.overview,
-      result.sentimentRationale ? `\nSentiment Rationale: ${result.sentimentRationale}` : "",
+      result.sentimentRationale
+        ? `\nSentiment Rationale: ${result.sentimentRationale}`
+        : "",
       "",
       "Key Themes:",
       ...result.themes.map((t) => `- ${t.name}: ${t.evidence}`),
@@ -120,7 +133,7 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
       {/* Input Column */}
-      <section className="lg:col-span-5 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+      <section className="lg:col-span-5 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <BrandMark size="sm" />
@@ -138,7 +151,7 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
             onClick={() => setText(SAMPLE_ANALYSIS_TEXT)}
             className="font-label text-label-md text-brand-indigo hover:underline whitespace-nowrap"
           >
-            Load sample transcript
+            Load sample text
           </button>
         </div>
 
@@ -169,27 +182,42 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
         </label>
 
         {errorMsg && (
-          <div className="px-3.5 py-2 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
-            <span>{errorMsg}</span>
-            <button
-              type="button"
-              aria-label="Dismiss error"
-              onClick={() => setErrorMsg(null)}
-              className="p-0.5 rounded hover:bg-black/5"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div
+            role="alert"
+            className="px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="flex-1 min-w-[200px]">{errorMsg}</span>
+            <div className="flex items-center gap-2">
+              {text.trim() && (
+                <button
+                  type="button"
+                  onClick={() => void runAnalysis(text)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary font-label text-label-sm hover:bg-surface"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss error"
+                onClick={() => setErrorMsg(null)}
+                className="p-0.5 rounded hover:bg-black/5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline">
           <span className="font-label text-label-md text-on-surface-muted tabular-nums">
             {text.trim() ? `${text.trim().split(/\s+/).length} words` : "0 words"}
           </span>
           <button
             type="button"
             disabled={loading}
-            onClick={() => runAnalysis(text)}
+            onClick={() => void runAnalysis(text)}
             className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
           >
             <BarChart3 className="w-4 h-4" />
@@ -199,23 +227,19 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
       </section>
 
       {/* Structured Output Column */}
-      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
+      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-lg">
         {loading ? (
           <BrandedLoader label="Extracting themes, entities, and sentiment..." />
         ) : !result ? (
-          <div className="py-10 text-center flex flex-col items-center gap-3">
-            <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-primary-container text-brand-indigo">
-              <BarChart3 className="w-5 h-5" />
-            </span>
-            <h3 className="font-headline text-title-lg text-primary">
-              Structured Content Insights
-            </h3>
-            <p className="font-body text-body-md text-on-surface-muted max-w-md">
-              Paste text or load the sample transcript on the left to extract
-              sentiment posture, recurring themes, named entities, and
-              recommended next actions.
-            </p>
-          </div>
+          <EmptyState
+            icon={BarChart3}
+            title="Structured Content Insights"
+            description="Paste text or load sample feedback on the left to extract sentiment posture, recurring themes, named entities, and recommended next actions."
+            secondaryAction={{
+              label: "Load Sample Transcript",
+              onClick: () => setText(SAMPLE_ANALYSIS_TEXT),
+            }}
+          />
         ) : (
           <>
             <div className="flex flex-col gap-3">
@@ -242,7 +266,6 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
                 </button>
               </div>
 
-              {/* Structured Signal Summary Strip */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="rounded-xl bg-surface border border-outline px-3.5 py-2.5 flex flex-col gap-0.5">
                   <span className="font-label text-label-sm text-on-surface-muted">
@@ -271,7 +294,8 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
                     Extracted Signals
                   </span>
                   <span className="font-title text-title-md text-primary tabular-nums">
-                    {result.themes.length} themes · {result.entities.length} entities
+                    {result.themes.length} themes · {result.entities.length}{" "}
+                    entities
                   </span>
                 </div>
               </div>
@@ -317,10 +341,10 @@ export const ContentAnalysisView: React.FC<ContentAnalysisViewProps> = ({
                       key={idx}
                       className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-surface border border-outline"
                     >
-                      <span className="font-title text-body-md text-on-surface">
+                      <span className="font-title text-body-md text-on-surface truncate">
                         {ent.name}
                       </span>
-                      <span className="font-label text-label-md text-on-surface-muted">
+                      <span className="font-label text-label-md text-on-surface-muted shrink-0">
                         {ent.category}
                       </span>
                     </div>

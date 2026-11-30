@@ -5,15 +5,19 @@ import {
   CheckCircle2,
   Copy,
   FilePlus2,
+  FileSearch,
   FileText,
   Quote,
+  RotateCcw,
   Send,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { BrandMark } from "../BrandMark";
+import { EmptyState } from "../EmptyState";
 import { BrandedLoader } from "../MotionPrimitives";
+import { formatUserFacingError, parseApiErrorResponse } from "../../utils/errors";
 import type { IntegrationStatus, WorkspaceDocument } from "../../types";
 
 interface DocumentIntelligenceViewProps {
@@ -21,8 +25,10 @@ interface DocumentIntelligenceViewProps {
   initialSelectedDocId?: string;
   pendingQuery?: string | null;
   integrationStatus: IntegrationStatus | null;
+  authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onConsumePendingQuery: () => void;
   onAddDocument: (doc: WorkspaceDocument) => void;
+  onIndexingError?: (docName: string, message: string) => void;
   onRemoveDocument: (id: string) => void;
 }
 
@@ -38,6 +44,23 @@ interface DocumentAnswer {
   followUpQuestions?: string[];
 }
 
+type IngestStage =
+  | "idle"
+  | "validating"
+  | "chunking"
+  | "embedding"
+  | "saving";
+
+const STAGE_LABEL: Record<IngestStage, string> = {
+  idle: "",
+  validating: "1/4 Validating document...",
+  chunking: "2/4 Splitting into semantic chunks...",
+  embedding: "3/4 Generating Cloudflare BGE-M3 embeddings...",
+  saving: "4/4 Persisting vectors & metadata...",
+};
+
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
 export const DocumentIntelligenceView: React.FC<
   DocumentIntelligenceViewProps
 > = ({
@@ -45,8 +68,10 @@ export const DocumentIntelligenceView: React.FC<
   initialSelectedDocId,
   pendingQuery,
   integrationStatus,
+  authFetch,
   onConsumePendingQuery,
   onAddDocument,
+  onIndexingError,
   onRemoveDocument,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
@@ -58,7 +83,7 @@ export const DocumentIntelligenceView: React.FC<
   );
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
-  const [ingesting, setIngesting] = useState(false);
+  const [ingestStage, setIngestStage] = useState<IngestStage>("idle");
   const [dragActive, setDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ingestNotice, setIngestNotice] = useState<string | null>(null);
@@ -71,6 +96,7 @@ export const DocumentIntelligenceView: React.FC<
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const ingesting = ingestStage !== "idle";
   const cloudIngestReady = Boolean(
     integrationStatus?.cloudflareEmbeddings.configured &&
       integrationStatus?.database.configured
@@ -82,6 +108,8 @@ export const DocumentIntelligenceView: React.FC<
       documents.some((d) => d.id === initialSelectedDocId)
     ) {
       setSelectedIds([initialSelectedDocId]);
+    } else if (selectedIds.length === 0 && documents.length > 0) {
+      setSelectedIds([documents[0].id]);
     }
   }, [initialSelectedDocId, documents]);
 
@@ -104,7 +132,7 @@ export const DocumentIntelligenceView: React.FC<
     setErrorMsg(null);
 
     try {
-      const res = await fetch("/api/document/ask", {
+      const res = await authFetch("/api/document/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -117,15 +145,17 @@ export const DocumentIntelligenceView: React.FC<
           })),
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Failed to query documents.");
+        const parsedErr = await parseApiErrorResponse(
+          res,
+          "Failed to query documents."
+        );
+        throw new Error(parsedErr.message);
       }
-      setResult(data as DocumentAnswer);
+      const data = (await res.json()) as DocumentAnswer;
+      setResult(data);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Unable to analyze documents."
-      );
+      setErrorMsg(formatUserFacingError(err, "Unable to analyze documents."));
     } finally {
       setLoading(false);
     }
@@ -136,7 +166,7 @@ export const DocumentIntelligenceView: React.FC<
       const q = pendingQuery;
       setQuestion(q);
       onConsumePendingQuery();
-      handleAsk(q);
+      void handleAsk(q);
     }
   }, [pendingQuery, documents.length]);
 
@@ -145,23 +175,42 @@ export const DocumentIntelligenceView: React.FC<
     sizeLabel: string;
     mimeType: string;
     contentText: string;
-    base64Data?: string;
   }) => {
     setIngestNotice(null);
     setErrorMsg(null);
 
     if (cloudIngestReady) {
-      setIngesting(true);
+      setIngestStage("validating");
+      const stageTimer1 = window.setTimeout(
+        () => setIngestStage((s) => (s === "validating" ? "chunking" : s)),
+        250
+      );
+      const stageTimer2 = window.setTimeout(
+        () => setIngestStage((s) => (s === "chunking" ? "embedding" : s)),
+        650
+      );
+
       try {
-        const res = await fetch("/api/documents/ingest", {
+        const res = await authFetch("/api/documents/ingest", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(params),
         });
-        const data = await res.json();
+        setIngestStage("saving");
         if (!res.ok) {
-          throw new Error(data.error || "Document ingestion failed.");
+          const parsedErr = await parseApiErrorResponse(
+            res,
+            "Document ingestion failed."
+          );
+          throw new Error(parsedErr.message);
         }
+        const data = (await res.json()) as {
+          id: string;
+          chunkCount: number;
+          blobPathname?: string;
+          embeddingModel: string;
+          dimensions: number;
+        };
         const newDoc: WorkspaceDocument = {
           id: data.id,
           name: params.name,
@@ -181,14 +230,16 @@ export const DocumentIntelligenceView: React.FC<
         onAddDocument(newDoc);
         setSelectedIds([newDoc.id]);
         setIngestNotice(
-          `Indexed ${data.chunkCount} chunks in Neon pgvector (${data.embeddingModel}, ${data.dimensions}d).`
+          `Indexed ${data.chunkCount} chunks (${data.embeddingModel}, ${data.dimensions}d).`
         );
       } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : "Failed to ingest document."
-        );
+        const msg = formatUserFacingError(err, "Failed to ingest document.");
+        setErrorMsg(msg);
+        onIndexingError?.(params.name, msg);
       } finally {
-        setIngesting(false);
+        window.clearTimeout(stageTimer1);
+        window.clearTimeout(stageTimer2);
+        setIngestStage("idle");
       }
       return;
     }
@@ -218,6 +269,13 @@ export const DocumentIntelligenceView: React.FC<
   };
 
   const processSelectedFile = async (file: File) => {
+    if (file.size > MAX_FILE_BYTES) {
+      setErrorMsg(
+        "File exceeds the 2 MB upload limit. Upload a smaller text file or split large documents."
+      );
+      return;
+    }
+
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
     const allowedTextExts = new Set([
       "txt",
@@ -240,7 +298,7 @@ export const DocumentIntelligenceView: React.FC<
 
     if (!isTextMime && !allowedTextExts.has(ext)) {
       setErrorMsg(
-        `Unsupported file format (.${ext || "binary"}). Upload UTF-8 text files (.txt, .md, .csv, .json) or use Paste to index document text.`
+        `Unsupported file format (.${ext || "binary"}). Upload UTF-8 text files (.txt, .md, .csv, .json) or use Paste.`
       );
       return;
     }
@@ -284,6 +342,10 @@ export const DocumentIntelligenceView: React.FC<
     e.preventDefault();
     if (!pasteTitle.trim() || !pasteContent.trim()) return;
     const bytes = new Blob([pasteContent]).size;
+    if (bytes > MAX_FILE_BYTES) {
+      setErrorMsg("Pasted content exceeds 2 MB.");
+      return;
+    }
     const sizeLabel = `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
     await ingestDocument({
@@ -301,17 +363,19 @@ export const DocumentIntelligenceView: React.FC<
     setErrorMsg(null);
     if (doc.storedInPgVector) {
       try {
-        const res = await fetch(`/api/documents/${encodeURIComponent(doc.id)}`, {
-          method: "DELETE",
-        });
+        const res = await authFetch(
+          `/api/documents/${encodeURIComponent(doc.id)}`,
+          { method: "DELETE" }
+        );
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error || "Failed to delete document from database.");
+          const parsedErr = await parseApiErrorResponse(
+            res,
+            "Failed to delete document from database."
+          );
+          throw new Error(parsedErr.message);
         }
       } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : "Failed to remove document."
-        );
+        setErrorMsg(formatUserFacingError(err, "Failed to remove document."));
         return;
       }
     }
@@ -322,7 +386,7 @@ export const DocumentIntelligenceView: React.FC<
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
       {/* Document Library */}
-      <aside className="lg:col-span-5 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+      <aside className="lg:col-span-5 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <BrandMark size="sm" />
@@ -387,16 +451,21 @@ export const DocumentIntelligenceView: React.FC<
           }`}
         >
           {ingesting ? (
-            <div className="flex justify-center">
-              <BrandedLoader compact label="Chunking & embedding via BGE-M3..." />
+            <div className="flex flex-col items-center gap-2 py-1">
+              <BrandedLoader compact label={STAGE_LABEL[ingestStage]} />
             </div>
           ) : (
-            <div className="flex items-center justify-center gap-2.5">
-              <Upload className="w-4 h-4 text-brand-indigo shrink-0" />
-              <span className="font-body text-body-md text-on-surface-muted">
-                Drop{" "}
-                <strong className="text-primary">.txt, .md, .csv, .json</strong>{" "}
-                here or click to browse
+            <div className="flex flex-col items-center gap-1">
+              <div className="flex items-center justify-center gap-2">
+                <Upload className="w-4 h-4 text-brand-indigo shrink-0" />
+                <span className="font-body text-body-md text-on-surface-muted">
+                  Drop{" "}
+                  <strong className="text-primary">.txt, .md, .csv, .json</strong>{" "}
+                  here or click to browse
+                </span>
+              </div>
+              <span className="font-label text-label-sm text-on-surface-muted">
+                UTF-8 text files up to 2 MB
               </span>
             </div>
           )}
@@ -461,16 +530,21 @@ export const DocumentIntelligenceView: React.FC<
 
         <div className="flex flex-col gap-2">
           {documents.length === 0 ? (
-            <div className="p-gutter-md rounded-xl border border-dashed border-outline bg-surface text-center flex flex-col items-center gap-1.5">
-              <FileText className="w-5 h-5 text-on-surface-muted" />
-              <p className="font-title text-title-md text-on-surface">
-                No documents indexed yet
-              </p>
-              <p className="font-body text-body-md text-on-surface-muted">
-                Upload a text file (.txt, .md, .csv, .json) or paste content to
-                index with Cloudflare BGE-M3 and Neon pgvector.
-              </p>
-            </div>
+            <EmptyState
+              compact
+              icon={FileSearch}
+              title="Upload your first document to discover its intelligence."
+              description="Upload a UTF-8 file (.txt, .md, .csv, .json) or paste notes to chunk, vector-index, and query with citations."
+              primaryAction={{
+                label: "Upload File",
+                onClick: () => fileInputRef.current?.click(),
+                icon: Upload,
+              }}
+              secondaryAction={{
+                label: "Paste Text",
+                onClick: () => setPasteMode(true),
+              }}
+            />
           ) : (
             documents.map((doc) => {
               const checked = selectedIds.includes(doc.id);
@@ -495,7 +569,7 @@ export const DocumentIntelligenceView: React.FC<
                         <span className="font-title text-title-md text-on-surface truncate">
                           {doc.name}
                         </span>
-                        <span className="inline-flex items-center gap-1.5 font-label text-label-md text-on-surface-muted tabular-nums">
+                        <span className="inline-flex flex-wrap items-center gap-1.5 font-label text-label-md text-on-surface-muted tabular-nums">
                           <span>
                             {doc.sizeLabel} · {doc.chunkCount} chunks ·
                           </span>
@@ -514,8 +588,8 @@ export const DocumentIntelligenceView: React.FC<
                     <button
                       type="button"
                       aria-label={`Remove ${doc.name}`}
-                      onClick={() => handleDeleteDoc(doc)}
-                      className="p-1 rounded-lg text-on-surface-muted hover:text-error"
+                      onClick={() => void handleDeleteDoc(doc)}
+                      className="p-1.5 rounded-lg text-on-surface-muted hover:text-error"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -531,7 +605,7 @@ export const DocumentIntelligenceView: React.FC<
       </aside>
 
       {/* Source-Grounded Q&A Panel */}
-      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-lg">
+      <section className="lg:col-span-7 bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-lg">
         <div className="flex flex-col gap-1">
           <h3 className="font-headline text-title-lg text-primary">
             Source-Grounded Q&amp;A
@@ -546,7 +620,7 @@ export const DocumentIntelligenceView: React.FC<
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            handleAsk(question);
+            void handleAsk(question);
           }}
           className="flex flex-col gap-3"
         >
@@ -554,41 +628,49 @@ export const DocumentIntelligenceView: React.FC<
             rows={3}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="e.g., What are the Week 1–2 onboarding milestones and housing stipend in Internship_Guidelines.pdf?"
+            placeholder={
+              documents.length === 0
+                ? "Upload or paste a document on the left to unlock source-grounded Q&A..."
+                : "Ask a question about your selected documents..."
+            }
             className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const q =
-                    "What are the evaluation milestones and housing stipend?";
-                  setQuestion(q);
-                  handleAsk(q);
-                }}
-                className="font-label text-label-md text-brand-indigo hover:underline"
-              >
-                Sample: Internship evaluation
-              </button>
-              <span className="text-outline-strong">·</span>
-              <button
-                type="button"
-                onClick={() => {
-                  const q =
-                    "What determines Document AI adoption in enterprise interviews?";
-                  setQuestion(q);
-                  handleAsk(q);
-                }}
-                className="font-label text-label-md text-brand-indigo hover:underline"
-              >
-                Sample: Interview findings
-              </button>
-            </div>
+            {documents.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = "Summarize the core findings and key metrics.";
+                    setQuestion(q);
+                    void handleAsk(q);
+                  }}
+                  className="font-label text-label-md text-brand-indigo hover:underline"
+                >
+                  Ask: Core findings
+                </button>
+                <span className="text-outline-strong">·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = "List all action items, owners, or deadlines mentioned.";
+                    setQuestion(q);
+                    void handleAsk(q);
+                  }}
+                  className="font-label text-label-md text-brand-indigo hover:underline"
+                >
+                  Ask: Action items
+                </button>
+              </div>
+            ) : (
+              <span className="font-label text-label-sm text-on-surface-muted">
+                No documents selected
+              </span>
+            )}
             <button
               type="submit"
-              disabled={loading || !question.trim()}
-              className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
+              disabled={loading || !question.trim() || selectedIds.length === 0}
+              className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap ml-auto"
             >
               <span>{loading ? "Retrieving..." : "Ask Document AI"}</span>
               <Send className="w-4 h-4" />
@@ -597,21 +679,51 @@ export const DocumentIntelligenceView: React.FC<
         </form>
 
         {errorMsg && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
-            <span>{errorMsg}</span>
-            <button
-              type="button"
-              aria-label="Dismiss error"
-              onClick={() => setErrorMsg(null)}
-              className="p-0.5 rounded hover:bg-black/5"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div
+            role="alert"
+            className="px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="flex-1 min-w-[200px]">{errorMsg}</span>
+            <div className="flex items-center gap-2">
+              {question.trim() && selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleAsk(question)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary font-label text-label-sm hover:bg-surface"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss error"
+                onClick={() => setErrorMsg(null)}
+                className="p-0.5 rounded hover:bg-black/5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
         {loading && (
           <BrandedLoader label="Retrieving vector chunks & grounding answer..." />
+        )}
+
+        {!loading && !result && (
+          <div className="pt-4 border-t border-outline">
+            <EmptyState
+              compact
+              icon={FileText}
+              title="Ready for source-grounded answers"
+              description={
+                documents.length === 0
+                  ? "Once you upload or paste a document, every answer will include verbatim excerpts from your files."
+                  : "Submit a question above to retrieve relevant vector chunks and inspect cited excerpts."
+              }
+            />
+          </div>
         )}
 
         {!loading && result && (
@@ -650,9 +762,9 @@ export const DocumentIntelligenceView: React.FC<
                       className="rounded-xl border border-outline bg-surface p-3.5 flex flex-col gap-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 font-label text-label-md text-brand-indigo">
+                        <div className="flex items-center gap-2 font-label text-label-md text-brand-indigo min-w-0">
                           <FileText className="w-4 h-4 shrink-0" />
-                          <span>{cit.documentName}</span>
+                          <span className="truncate">{cit.documentName}</span>
                         </div>
                         <button
                           type="button"
@@ -663,7 +775,7 @@ export const DocumentIntelligenceView: React.FC<
                             setCopiedCitationIdx(idx);
                             setTimeout(() => setCopiedCitationIdx(null), 1500);
                           }}
-                          className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-muted hover:text-primary"
+                          className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-muted hover:text-primary shrink-0"
                         >
                           {copiedCitationIdx === idx ? (
                             <>
@@ -705,7 +817,7 @@ export const DocumentIntelligenceView: React.FC<
                       type="button"
                       onClick={() => {
                         setQuestion(fq);
-                        handleAsk(fq);
+                        void handleAsk(fq);
                       }}
                       className="px-3 py-1.5 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150"
                     >

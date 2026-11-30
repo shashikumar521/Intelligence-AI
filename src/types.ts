@@ -1,4 +1,4 @@
-export type AppRoute = "home" | "workspace";
+export type AppRoute = "home" | "workspace" | "privacy-security";
 
 export type WorkspaceSection =
   | "overview"
@@ -100,15 +100,37 @@ export interface NotificationItem {
   id: string;
   title: string;
   subtitle: string;
-  type: "success" | "indigo";
+  type: "success" | "indigo" | "error";
+  read: boolean;
+  createdAt: string;
+  targetSection?: WorkspaceSection | null;
+  targetId?: string | null;
+}
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  description?: string;
+  variant: "success" | "info" | "error";
 }
 
 export interface UserProfile {
+  id?: string;
   name: string;
   email: string;
   initials: string;
+  isGuest?: boolean;
   defaultModule: WorkspaceSection;
   defaultThinking: ThinkingDepth;
+}
+
+export interface WorkspaceInsights {
+  totalConversations: number;
+  totalMessages: number;
+  totalDocuments: number;
+  totalChunks: number;
+  totalSummaries: number;
+  analysesCount: number;
 }
 
 export interface IntegrationStatus {
@@ -121,6 +143,10 @@ export interface IntegrationStatus {
     model: string;
     dimensions: number;
   };
-  database: { configured: boolean; engine: string };
+  database: {
+    configured: boolean;
+    engine: string;
+    inMemoryFallback?: boolean;
+  };
   blobStorage: { configured: boolean; provider: string };
 }

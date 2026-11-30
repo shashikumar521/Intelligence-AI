@@ -100,11 +100,14 @@ export const MaskReveal: React.FC<{
 export const BrandedLoader: React.FC<{
   label?: string;
   compact?: boolean;
-}> = ({ label = "Intelligence AI is processing...", compact = false }) => (
+  surface?: "light" | "dark";
+}> = ({
+  label = "Intelligence AI is processing...",
+  compact = false,
+  surface = "light",
+}) => (
   <div
-    className={`flex items-center gap-3 ${
-      compact ? "py-1" : "py-4"
-    }`}
+    className={`flex items-center gap-3 ${compact ? "py-1" : "py-4"}`}
     role="status"
     aria-live="polite"
   >
@@ -113,9 +116,18 @@ export const BrandedLoader: React.FC<{
         aria-hidden="true"
         className="absolute -inset-1 rounded-[12px] bg-gradient-to-tr from-electric-violet/45 via-electric-blue/35 to-subtle-cyan/40 blur-[4px] anim-glow-breathe"
       />
-      <BrandMark size={compact ? "xs" : "sm"} className="relative" />
+      <BrandMark
+        variant="emblem"
+        surface={surface}
+        size={compact ? "xs" : "sm"}
+        className="relative"
+      />
     </div>
-    <span className="font-body text-body-md text-on-surface-muted">
+    <span
+      className={`font-body text-body-md ${
+        surface === "dark" ? "text-slate-200" : "text-on-surface-muted"
+      }`}
+    >
       {label}
     </span>
   </div>

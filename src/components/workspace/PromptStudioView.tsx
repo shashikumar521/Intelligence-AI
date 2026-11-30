@@ -6,13 +6,16 @@ import {
   Eye,
   Play,
   Plus,
+  RotateCcw,
   Terminal,
   Trash2,
   X,
 } from "lucide-react";
 import { BrandMark } from "../BrandMark";
+import { EmptyState } from "../EmptyState";
 import { BrandedLoader } from "../MotionPrimitives";
 import { MarkdownRenderer } from "../MarkdownRenderer";
+import { formatUserFacingError, parseApiErrorResponse } from "../../utils/errors";
 import type {
   FewShotExample,
   PromptTemplate,
@@ -22,6 +25,7 @@ import type {
 interface PromptStudioViewProps {
   templates: PromptTemplate[];
   pendingPrompt?: string | null;
+  authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onConsumePendingPrompt: () => void;
   onAddTemplate: (tpl: PromptTemplate) => void;
 }
@@ -50,15 +54,16 @@ const DEFAULT_VAR_VALUES: Record<string, string> = {
     "Express API + Groq SSE token streaming + Cloudflare BGE-M3 embeddings + Neon pgvector + Private Vercel Blob.",
   audience: "VP of Product & Engineering Leads",
   notes:
-    "- Citation verification boosted Document AI adoption\n- Teams want shared variable-based prompt templates\n- Target Q4 launch for team workspaces",
+    "- Citation verification boosted Document AI adoption\n- Teams want shared variable-based prompt templates\n- Target next-quarter launch for team workspaces",
   account_tier: "Enterprise",
   feedback_text:
-    "Streaming chat is super fast, but we need shared prompt templates across our 40-person analyst team before expanding seats.",
+    "Streaming chat is fast, and we need shared prompt templates across our analyst team before expanding seats.",
 };
 
 export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
   templates,
   pendingPrompt,
+  authFetch,
   onConsumePendingPrompt,
   onAddTemplate,
 }) => {
@@ -130,7 +135,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
     setRunning(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/prompt/run", {
+      const res = await authFetch("/api/prompt/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -142,10 +147,18 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
           thinkingLevel,
         }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Prompt execution failed.");
+        const parsedErr = await parseApiErrorResponse(
+          res,
+          "Prompt execution failed."
+        );
+        throw new Error(parsedErr.message);
       }
+      const data = (await res.json()) as {
+        output?: string;
+        latencyMs?: number;
+        model?: string;
+      };
       if (currentRun) {
         setPreviousRun(currentRun);
       }
@@ -157,9 +170,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
         thinkingLevel,
       });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to run prompt."
-      );
+      setErrorMsg(formatUserFacingError(err, "Failed to run prompt."));
     } finally {
       setRunning(false);
     }
@@ -174,7 +185,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
       setFewShotExamples([]);
       setUserPrompt(p);
       onConsumePendingPrompt();
-      handleRun(p);
+      void handleRun(p);
     }
   }, [pendingPrompt]);
 
@@ -204,6 +215,18 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
     ]);
   };
 
+  const resetBlankTemplate = () => {
+    setSelectedId("custom");
+    setName("New Prompt Template");
+    setPromptingMode("zero-shot");
+    setSystemInstruction("");
+    setFewShotExamples([]);
+    setUserPrompt("");
+    setCurrentRun(null);
+    setPreviousRun(null);
+    setCompareMode(false);
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
       {/* Left Template Sidebar */}
@@ -217,17 +240,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => {
-              setSelectedId("custom");
-              setName("New Prompt Template");
-              setPromptingMode("zero-shot");
-              setSystemInstruction("");
-              setFewShotExamples([]);
-              setUserPrompt("");
-              setCurrentRun(null);
-              setPreviousRun(null);
-              setCompareMode(false);
-            }}
+            onClick={resetBlankTemplate}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
@@ -236,48 +249,62 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          {templates.map((tpl) => {
-            const active = tpl.id === selectedId;
-            return (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => selectTemplate(tpl)}
-                className={`text-left p-3 rounded-xl border transition-all duration-150 ${
-                  active
-                    ? "bg-primary-container/60 border-brand-indigo text-primary"
-                    : "bg-surface-card border-outline hover:bg-surface-hover text-on-surface"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-title text-title-md truncate">
-                    {tpl.name}
-                  </span>
-                  <span className="font-label text-label-sm text-on-surface-muted capitalize shrink-0">
-                    {tpl.promptingMode}
-                  </span>
-                </div>
-                <p className="font-body text-body-md text-on-surface-muted mt-0.5 line-clamp-2">
-                  {tpl.description}
-                </p>
-              </button>
-            );
-          })}
+          {templates.length === 0 ? (
+            <EmptyState
+              compact
+              icon={Terminal}
+              title="No saved templates"
+              description="Create a new prompt template or save your current editor setup."
+              primaryAction={{
+                label: "New Template",
+                onClick: resetBlankTemplate,
+                icon: Plus,
+              }}
+            />
+          ) : (
+            templates.map((tpl) => {
+              const active = tpl.id === selectedId;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => selectTemplate(tpl)}
+                  className={`text-left p-3 rounded-xl border transition-all duration-150 ${
+                    active
+                      ? "bg-primary-container/60 border-brand-indigo text-primary"
+                      : "bg-surface-card border-outline hover:bg-surface-hover text-on-surface"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-title text-title-md truncate">
+                      {tpl.name}
+                    </span>
+                    <span className="font-label text-label-sm text-on-surface-muted capitalize shrink-0">
+                      {tpl.promptingMode}
+                    </span>
+                  </div>
+                  <p className="font-body text-body-md text-on-surface-muted mt-0.5 line-clamp-2">
+                    {tpl.description}
+                  </p>
+                </button>
+              );
+            })
+          )}
         </div>
       </aside>
 
       {/* Right Editor & Output */}
-      <section className="lg:col-span-8 flex flex-col gap-gutter-lg">
-        <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+      <section className="lg:col-span-8 flex flex-col gap-gutter-lg min-w-0">
+        <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               aria-label="Template name"
-              className="font-headline text-title-lg text-primary bg-transparent border-b border-transparent focus:border-brand-indigo focus:outline-none flex-1 min-w-[200px]"
+              className="font-headline text-title-lg text-primary bg-transparent border-b border-transparent focus:border-brand-indigo focus:outline-none flex-1 min-w-[180px]"
             />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleSaveAsTemplate}
@@ -288,7 +315,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
               <button
                 type="button"
                 disabled={running}
-                onClick={() => handleRun()}
+                onClick={() => void handleRun()}
                 className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 whitespace-nowrap"
               >
                 <Play className="w-4 h-4" />
@@ -297,12 +324,11 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
             </div>
           </div>
 
-          {/* Prompting Mode Segmented Control */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline">
             <span className="font-label text-label-md text-on-surface-muted">
               Prompting Strategy
             </span>
-            <div className="flex items-center gap-1 bg-surface border border-outline rounded-xl p-1">
+            <div className="flex flex-wrap items-center gap-1 bg-surface border border-outline rounded-xl p-1">
               {(
                 [
                   { id: "zero-shot", label: "Zero-shot" },
@@ -384,7 +410,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                       <div className="flex items-center gap-1.5">
                         <input
                           type="text"
-                          placeholder={`Expected output...`}
+                          placeholder="Expected output..."
                           value={ex.output}
                           onChange={(e) =>
                             setFewShotExamples((prev) =>
@@ -395,7 +421,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                               )
                             )
                           }
-                          className="flex-1 rounded-lg bg-surface border border-outline px-2.5 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
+                          className="flex-1 min-w-0 rounded-lg bg-surface border border-outline px-2.5 py-1.5 font-body text-body-md text-on-surface focus:border-brand-indigo focus:outline-none"
                         />
                         <button
                           type="button"
@@ -418,7 +444,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
           )}
 
           <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-label text-label-md text-on-surface-muted">
                 User Prompt Template (use {"{{variable}}"} for dynamic inputs)
               </span>
@@ -433,7 +459,9 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                   }`}
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>{previewCompiled ? "Edit Template" : "Preview Compiled"}</span>
+                  <span>
+                    {previewCompiled ? "Edit Template" : "Preview Compiled"}
+                  </span>
                 </button>
               )}
             </div>
@@ -520,22 +548,37 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="px-3.5 py-2 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-2">
-              <span>{errorMsg}</span>
-              <button
-                type="button"
-                aria-label="Dismiss error"
-                onClick={() => setErrorMsg(null)}
-                className="p-0.5 rounded hover:bg-black/5"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-xl bg-error-container text-on-error-container font-body text-body-md flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="flex-1 min-w-[200px]">{errorMsg}</span>
+              <div className="flex items-center gap-2">
+                {userPrompt.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRun()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary font-label text-label-sm hover:bg-surface"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Dismiss error"
+                  onClick={() => setErrorMsg(null)}
+                  className="p-0.5 rounded hover:bg-black/5"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         {/* Output Panel */}
-        <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-lg flex flex-col gap-gutter-md">
+        <div className="bg-surface-card border border-outline rounded-xl shadow-sm p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-brand-indigo" />
@@ -549,11 +592,12 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                   {currentRun.model}
                 </span>
               )}
-              {currentRun?.latencyMs !== null && currentRun?.latencyMs !== undefined && (
-                <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-                  {currentRun.latencyMs} ms
-                </span>
-              )}
+              {currentRun?.latencyMs !== null &&
+                currentRun?.latencyMs !== undefined && (
+                  <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
+                    {currentRun.latencyMs} ms
+                  </span>
+                )}
               {previousRun && currentRun && (
                 <button
                   type="button"
@@ -565,7 +609,9 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                   }`}
                 >
                   <Columns2 className="w-3.5 h-3.5" />
-                  <span>{compareMode ? "Single View" : "Compare Previous"}</span>
+                  <span>
+                    {compareMode ? "Single View" : "Compare Previous"}
+                  </span>
                 </button>
               )}
               {currentRun?.output && (
@@ -599,7 +645,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
           ) : currentRun?.output ? (
             compareMode && previousRun ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-outline bg-surface p-3.5 flex flex-col gap-2">
+                <div className="rounded-xl border border-outline bg-surface p-3.5 flex flex-col gap-2 min-w-0">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-outline">
                     <span className="font-label text-label-sm text-on-surface-muted">
                       Previous Run · {previousRun.promptingMode}
@@ -619,7 +665,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
                   )}
                 </div>
 
-                <div className="rounded-xl border border-brand-indigo/35 bg-surface-card p-3.5 flex flex-col gap-2">
+                <div className="rounded-xl border border-brand-indigo/35 bg-surface-card p-3.5 flex flex-col gap-2 min-w-0">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-outline">
                     <span className="font-label text-label-sm text-brand-indigo font-semibold">
                       Latest Run · {currentRun.promptingMode}
@@ -647,10 +693,17 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
               <MarkdownRenderer content={currentRun.output} />
             )
           ) : (
-            <p className="font-body text-body-md text-on-surface-muted">
-              Click &ldquo;Run Prompt&rdquo; to execute your prompt via Groq API.
-              Run twice to compare outputs side by side.
-            </p>
+            <EmptyState
+              compact
+              icon={Terminal}
+              title="Ready to execute your prompt"
+              description="Configure your system instructions, variables, and temperature above, then click Run Prompt. Run twice to compare versions side by side."
+              primaryAction={{
+                label: "Run Prompt",
+                onClick: () => void handleRun(),
+                icon: Play,
+              }}
+            />
           )}
         </div>
       </section>
