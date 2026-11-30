@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Columns2,
@@ -7,6 +7,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Square,
   Terminal,
   Trash2,
   X,
@@ -28,6 +29,7 @@ interface PromptStudioViewProps {
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onConsumePendingPrompt: () => void;
   onAddTemplate: (tpl: PromptTemplate) => void;
+  onDeleteTemplate?: (id: string) => void;
 }
 
 interface PromptRunRecord {
@@ -66,6 +68,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
   authFetch,
   onConsumePendingPrompt,
   onAddTemplate,
+  onDeleteTemplate,
 }) => {
   const [selectedId, setSelectedId] = useState<string>(templates[0]?.id || "");
   const [name, setName] = useState(templates[0]?.name || "Custom Prompt");
@@ -97,6 +100,15 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const runningRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
   const detectedVars = useMemo(
     () => extractVariables(userPrompt),
     [userPrompt]
@@ -125,19 +137,33 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
     setErrorMsg(null);
   };
 
+  const handleCancelRun = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    runningRef.current = false;
+    setRunning(false);
+  };
+
   const handleRun = async (overridePrompt?: string) => {
     const compiled = overridePrompt ?? compilePrompt(userPrompt);
     if (!compiled.trim()) {
       setErrorMsg("Enter a prompt to run.");
       return;
     }
+    if (runningRef.current) return;
 
+    runningRef.current = true;
     setRunning(true);
     setErrorMsg(null);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const res = await authFetch("/api/prompt/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           systemInstruction,
           userPrompt: compiled,
@@ -170,14 +196,21 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
         thinkingLevel,
       });
     } catch (err) {
+      if ((err as Error)?.name === "AbortError") {
+        return;
+      }
       setErrorMsg(formatUserFacingError(err, "Failed to run prompt."));
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      runningRef.current = false;
       setRunning(false);
     }
   };
 
   useEffect(() => {
-    if (pendingPrompt && !running) {
+    if (pendingPrompt && !runningRef.current) {
       const p = pendingPrompt;
       setSelectedId("custom");
       setName("Quick Studio Prompt");
@@ -190,6 +223,11 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
   }, [pendingPrompt]);
 
   const handleSaveAsTemplate = () => {
+    const trimmedPrompt = userPrompt.trim();
+    if (!trimmedPrompt) {
+      setErrorMsg("Write a user prompt before saving a template.");
+      return;
+    }
     const newTpl: PromptTemplate = {
       id: `tpl-${Date.now()}`,
       name: name.trim() || "Untitled Prompt Template",
@@ -198,9 +236,10 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
       systemInstruction,
       fewShotExamples:
         promptingMode === "few-shot" ? fewShotExamples : undefined,
-      userPrompt,
+      userPrompt: trimmedPrompt,
       outputFormat,
       thinkingLevel,
+      isCustom: true,
     };
     onAddTemplate(newTpl);
     setSelectedId(newTpl.id);
@@ -265,28 +304,42 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
             templates.map((tpl) => {
               const active = tpl.id === selectedId;
               return (
-                <button
+                <div
                   key={tpl.id}
-                  type="button"
-                  onClick={() => selectTemplate(tpl)}
-                  className={`text-left p-3 rounded-xl border transition-all duration-150 ${
+                  className={`flex items-start gap-1.5 p-3 rounded-xl border transition-all duration-150 ${
                     active
                       ? "bg-primary-container/60 border-brand-indigo text-primary"
                       : "bg-surface-card border-outline hover:bg-surface-hover text-on-surface"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-title text-title-md truncate">
-                      {tpl.name}
-                    </span>
-                    <span className="font-label text-label-sm text-on-surface-muted capitalize shrink-0">
-                      {tpl.promptingMode}
-                    </span>
-                  </div>
-                  <p className="font-body text-body-md text-on-surface-muted mt-0.5 line-clamp-2">
-                    {tpl.description}
-                  </p>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTemplate(tpl)}
+                    className="flex-1 min-w-0 text-left"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-title text-title-md truncate">
+                        {tpl.name}
+                      </span>
+                      <span className="font-label text-label-sm text-on-surface-muted capitalize shrink-0">
+                        {tpl.promptingMode}
+                      </span>
+                    </div>
+                    <p className="font-body text-body-md text-on-surface-muted mt-0.5 line-clamp-2">
+                      {tpl.description}
+                    </p>
+                  </button>
+                  {tpl.isCustom && onDeleteTemplate && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${tpl.name}`}
+                      onClick={() => onDeleteTemplate(tpl.id)}
+                      className="p-1 rounded-lg text-on-surface-muted hover:text-error shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               );
             })
           )}
@@ -312,6 +365,16 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({
               >
                 {savedNotice ? "Saved to Library" : "Save Template"}
               </button>
+              {running && (
+                <button
+                  type="button"
+                  onClick={handleCancelRun}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline bg-surface-card font-label text-label-md text-on-surface hover:bg-surface-hover whitespace-nowrap"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Cancel</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={running}

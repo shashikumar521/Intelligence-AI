@@ -6,6 +6,7 @@ export interface GroqMessage {
 }
 
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_REQUEST_TIMEOUT_MS = 45_000;
 
 export function isGroqConfigured(): boolean {
   return getMissingForGroup(["GROQ_API_KEY", "GROQ_MODEL"]).length === 0;
@@ -50,17 +51,41 @@ function assertGroqEnv(): { apiKey: string; model: string } {
   };
 }
 
+function ensureJsonPromptRequirement(messages: GroqMessage[]): GroqMessage[] {
+  const hasJsonWord = messages.some((m) => /\bjson\b/i.test(m.content));
+  if (hasJsonWord) return messages;
+
+  const cloned = [...messages];
+  if (cloned.length > 0 && cloned[0].role === "system") {
+    cloned[0] = {
+      ...cloned[0],
+      content: `${cloned[0].content}\nRespond strictly with a valid JSON object.`,
+    };
+  } else {
+    cloned.unshift({
+      role: "system",
+      content: "Respond strictly with a valid JSON object.",
+    });
+  }
+  return cloned;
+}
+
 export async function generateGroqText(params: {
   messages: GroqMessage[];
   temperature?: number;
   jsonMode?: boolean;
   maxTokens?: number;
+  signal?: AbortSignal;
 }): Promise<string> {
   const { apiKey, model } = assertGroqEnv();
 
+  const preparedMessages = params.jsonMode
+    ? ensureJsonPromptRequirement(params.messages)
+    : params.messages;
+
   const body: Record<string, unknown> = {
     model,
-    messages: params.messages,
+    messages: preparedMessages,
     temperature: params.temperature ?? 0.4,
   };
 
@@ -71,27 +96,63 @@ export async function generateGroqText(params: {
     body.response_format = { type: "json_object" };
   }
 
-  const res = await fetch(GROQ_ENDPOINT, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
+  let lastError: Error | null = null;
+  const maxAttempts = 2;
 
-  const data = (await res.json().catch(() => ({}))) as {
-    choices?: Array<{ message?: { content?: string } }>;
-    error?: { message?: string };
-  };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const timeoutSignal = AbortSignal.timeout(GROQ_REQUEST_TIMEOUT_MS);
+    const combinedSignal = params.signal
+      ? AbortSignal.any([params.signal, timeoutSignal])
+      : timeoutSignal;
 
-  if (!res.ok) {
-    const errMessage =
-      data.error?.message || `Groq API request failed with status ${res.status}`;
-    throw new Error(errMessage);
+    try {
+      const res = await fetch(GROQ_ENDPOINT, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        signal: combinedSignal,
+        body: JSON.stringify(body),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        error?: { message?: string };
+      };
+
+      if (!res.ok) {
+        const errMessage =
+          data.error?.message ||
+          `Groq API request failed with status ${res.status}`;
+        if ((res.status === 429 || res.status >= 500) && attempt < maxAttempts) {
+          lastError = new Error(errMessage);
+          await new Promise((r) => setTimeout(r, 700));
+          continue;
+        }
+        throw new Error(errMessage);
+      }
+
+      return data.choices?.[0]?.message?.content ?? "";
+    } catch (err) {
+      if (params.signal?.aborted) {
+        throw err;
+      }
+      if (attempt < maxAttempts && err instanceof Error && err.name !== "TimeoutError") {
+        lastError = err;
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      if (err instanceof Error && err.name === "TimeoutError") {
+        throw new Error(
+          "The AI request timed out waiting for Groq. Please retry or shorten the input."
+        );
+      }
+      throw err;
+    }
   }
 
-  return data.choices?.[0]?.message?.content ?? "";
+  throw lastError || new Error("Groq API request failed.");
 }
 
 export async function streamGroqChat(params: {

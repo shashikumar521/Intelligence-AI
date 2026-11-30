@@ -43,6 +43,7 @@ import { BrandedLoader, EASE_CINEMATIC } from "./MotionPrimitives";
 import type { AuthSessionPayload } from "./CinematicHomepage";
 import { parseApiErrorResponse } from "../utils/errors";
 import type {
+  AnalysisRecord,
   Conversation,
   IntegrationStatus,
   NotificationItem,
@@ -102,6 +103,7 @@ interface WorkspaceShellProps {
   onDismissToast: (id: string) => void;
   onShowToast: (toast: Omit<ToastMessage, "id">) => void;
   onRefreshInsights: () => Promise<void>;
+  onRefreshNotifications: () => Promise<void>;
   onSelectSection: (section: WorkspaceSection) => void;
   onReturnHome: () => void;
   onOpenSecurity: () => void;
@@ -117,12 +119,17 @@ interface WorkspaceShellProps {
   onUpdateConversation: (conv: Conversation) => void;
   documents: WorkspaceDocument[];
   onAddDocument: (doc: WorkspaceDocument) => void;
+  onUpdateDocument: (doc: WorkspaceDocument) => void;
   onRemoveDocument: (id: string) => void;
   summaries: SummaryRecord[];
   onSaveSummary: (summary: SummaryRecord) => void;
-  onRecordAnalysis: () => void;
+  onDeleteSummary: (id: string) => void;
+  analyses: AnalysisRecord[];
+  onSaveAnalysis: (record: AnalysisRecord) => void;
+  onDeleteAnalysis: (id: string) => void;
   templates: PromptTemplate[];
   onAddTemplate: (tpl: PromptTemplate) => void;
+  onDeleteTemplate: (id: string) => void;
   notifications: NotificationItem[];
   onAddNotification: (
     notif: Omit<NotificationItem, "read" | "createdAt"> & {
@@ -140,7 +147,12 @@ interface SearchHit {
   id: string;
   label: string;
   subtitle: string;
-  category: "Conversations" | "Documents" | "Summaries" | "Prompt Templates";
+  category:
+    | "Conversations"
+    | "Documents"
+    | "Summaries"
+    | "Analyses"
+    | "Prompt Templates";
   section: WorkspaceSection;
   targetId?: string;
 }
@@ -171,6 +183,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   onDismissToast,
   onShowToast,
   onRefreshInsights,
+  onRefreshNotifications,
   onSelectSection,
   onReturnHome,
   onOpenSecurity,
@@ -186,12 +199,17 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   onUpdateConversation,
   documents,
   onAddDocument,
+  onUpdateDocument,
   onRemoveDocument,
   summaries,
   onSaveSummary,
-  onRecordAnalysis,
+  onDeleteSummary,
+  analyses,
+  onSaveAnalysis,
+  onDeleteAnalysis,
   templates,
   onAddTemplate,
+  onDeleteTemplate,
   notifications,
   onAddNotification,
   onMarkNotificationRead,
@@ -216,6 +234,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [searching, setSearching] = useState(false);
+  const [serverSearchHits, setServerSearchHits] = useState<SearchHit[]>([]);
   const [searchFocused, setSearchFocused] = useState(false);
   const [activeSearchIdx, setActiveSearchIdx] = useState(-1);
 
@@ -239,6 +258,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const [selectedSummaryId, setSelectedSummaryId] = useState<
     string | undefined
   >(undefined);
+  const [selectedAnalysisId, setSelectedAnalysisId] = useState<
+    string | undefined
+  >(undefined);
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -256,22 +278,73 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     [notifications]
   );
 
-  // Debounce search query for clean loading state feedback
+  // Debounce search query and query backend /api/search
   useEffect(() => {
-    if (!searchQuery.trim()) {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
       setDebouncedQuery("");
+      setServerSearchHits([]);
       setSearching(false);
       setActiveSearchIdx(-1);
       return;
     }
     setSearching(true);
-    const timer = window.setTimeout(() => {
-      setDebouncedQuery(searchQuery.trim().toLowerCase());
-      setSearching(false);
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setDebouncedQuery(trimmed.toLowerCase());
       setActiveSearchIdx(-1);
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [searchQuery]);
+      try {
+        const res = await authFetch(
+          `/api/search?q=${encodeURIComponent(trimmed)}`,
+          { signal: controller.signal }
+        );
+        if (res.ok && !cancelled) {
+          const data = (await res.json()) as {
+            results?: Array<{
+              id: string;
+              title: string;
+              subtitle: string;
+              category:
+                | "conversation"
+                | "document"
+                | "summary"
+                | "analysis"
+                | "prompt";
+              targetSection: WorkspaceSection;
+            }>;
+          };
+          const mapped: SearchHit[] = (data.results || []).map((r) => ({
+            id: r.id,
+            label: r.title,
+            subtitle: r.subtitle,
+            category:
+              r.category === "conversation"
+                ? "Conversations"
+                : r.category === "document"
+                ? "Documents"
+                : r.category === "summary"
+                ? "Summaries"
+                : r.category === "analysis"
+                ? "Analyses"
+                : "Prompt Templates",
+            section: r.targetSection,
+            targetId: r.category === "prompt" ? undefined : r.id,
+          }));
+          setServerSearchHits(mapped);
+        }
+      } catch {
+        // Ignore abort / offline search fallback to client state
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 150);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, authFetch]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -378,13 +451,20 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const searchHits: SearchHit[] = useMemo(() => {
     if (!debouncedQuery) return [];
     const items: SearchHit[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (hit: SearchHit) => {
+      const key = `${hit.section}:${hit.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push(hit);
+    };
 
     conversations.forEach((c) => {
       const msgMatch = c.messages.some((m) =>
         m.text.toLowerCase().includes(debouncedQuery)
       );
       if (c.title.toLowerCase().includes(debouncedQuery) || msgMatch) {
-        items.push({
+        pushUnique({
           id: c.id,
           label: c.title,
           subtitle: `${c.messages.length} messages · ${c.updatedAt}`,
@@ -400,7 +480,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         d.name.toLowerCase().includes(debouncedQuery) ||
         d.previewExcerpt.toLowerCase().includes(debouncedQuery)
       ) {
-        items.push({
+        pushUnique({
           id: d.id,
           label: d.name,
           subtitle: `${d.chunkCount} chunks · ${d.sizeLabel}`,
@@ -416,7 +496,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         s.title.toLowerCase().includes(debouncedQuery) ||
         s.executiveSummary.toLowerCase().includes(debouncedQuery)
       ) {
-        items.push({
+        pushUnique({
           id: s.id,
           label: s.title,
           subtitle: `${s.keyTakeaways.length} takeaways · ${s.createdAt}`,
@@ -427,12 +507,29 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       }
     });
 
+    analyses.forEach((a) => {
+      if (
+        a.title.toLowerCase().includes(debouncedQuery) ||
+        a.overview.toLowerCase().includes(debouncedQuery) ||
+        a.sentimentLabel.toLowerCase().includes(debouncedQuery)
+      ) {
+        pushUnique({
+          id: a.id,
+          label: a.title,
+          subtitle: `${a.sentimentLabel} · ${a.themes.length} themes`,
+          category: "Analyses",
+          section: "content-analysis",
+          targetId: a.id,
+        });
+      }
+    });
+
     templates.forEach((t) => {
       if (
         t.name.toLowerCase().includes(debouncedQuery) ||
         t.description.toLowerCase().includes(debouncedQuery)
       ) {
-        items.push({
+        pushUnique({
           id: t.id,
           label: t.name,
           subtitle: `${t.promptingMode} · ${t.outputFormat}`,
@@ -442,8 +539,18 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       }
     });
 
-    return items.slice(0, 10);
-  }, [debouncedQuery, conversations, documents, summaries, templates]);
+    serverSearchHits.forEach(pushUnique);
+
+    return items.slice(0, 12);
+  }, [
+    debouncedQuery,
+    conversations,
+    documents,
+    summaries,
+    analyses,
+    templates,
+    serverSearchHits,
+  ]);
 
   const groupedSearchHits = useMemo(() => {
     const groups: Array<{ category: SearchHit["category"]; items: SearchHit[] }> =
@@ -452,6 +559,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       "Conversations",
       "Documents",
       "Summaries",
+      "Analyses",
       "Prompt Templates",
     ];
     for (const cat of categories) {
@@ -473,6 +581,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       setSelectedDocId(targetId);
     } else if (section === "ai-summarizer" && targetId) {
       setSelectedSummaryId(targetId);
+    } else if (section === "content-analysis" && targetId) {
+      setSelectedAnalysisId(targetId);
     }
     onSelectSection(section);
     setMobileDrawerOpen(false);
@@ -507,16 +617,14 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     if (attachedFile) {
       const sizeKB = Math.max(1, Math.round(attachedFile.size / 1024));
       const sizeLabel =
-        sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB} KB`;
+        sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(2)} MB` : `${sizeKB} KB`;
       const nowLabel = new Date().toLocaleTimeString([], {
         hour: "numeric",
         minute: "2-digit",
       });
 
-      const text = await attachedFile.text();
-      if (!text.trim()) {
-        throw new Error("The attached file has no readable text.");
-      }
+      const formData = new FormData();
+      formData.append("file", attachedFile);
 
       const cloudReady = Boolean(
         integrationStatus?.cloudflareEmbeddings.configured &&
@@ -526,13 +634,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       if (cloudReady) {
         const res = await authFetch("/api/documents/ingest", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: attachedFile.name,
-            sizeLabel,
-            mimeType: attachedFile.type || "text/plain",
-            contentText: text,
-          }),
+          body: formData,
         });
         if (!res.ok) {
           const parsedErr = await parseApiErrorResponse(
@@ -543,31 +645,35 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         }
         const data = (await res.json()) as {
           id: string;
+          name?: string;
+          sizeLabel?: string;
+          mimeType?: string;
+          fileType?: string;
+          pageCount?: number | null;
           chunkCount: number;
-          blobPathname?: string;
+          blobPathname?: string | null;
+          previewExcerpt?: string;
         };
 
         const newDoc: WorkspaceDocument = {
           id: data.id,
-          name: attachedFile.name,
-          sizeLabel,
+          name: data.name || attachedFile.name,
+          sizeLabel: data.sizeLabel || sizeLabel,
           chunkCount: data.chunkCount,
           status: "Indexed",
           uploadedAt: `Today, ${nowLabel}`,
-          mimeType: attachedFile.type || "text/plain",
-          blobPathname: data.blobPathname,
+          mimeType:
+            data.mimeType || attachedFile.type || "application/octet-stream",
+          fileType: data.fileType,
+          pageCount: data.pageCount ?? null,
+          blobPathname: data.blobPathname || undefined,
           storedInPgVector: true,
-          previewExcerpt: text.slice(0, 140).replace(/\s+/g, " ") + "...",
+          previewExcerpt:
+            data.previewExcerpt ||
+            `${attachedFile.name} (${data.chunkCount} chunks indexed)`,
         };
         onAddDocument(newDoc);
-        onAddNotification({
-          id: `notif-${Date.now()}`,
-          title: `${newDoc.name} indexed`,
-          subtitle: `${newDoc.chunkCount} chunks ready for Q&A`,
-          type: "success",
-          targetSection: "document-intelligence",
-          targetId: newDoc.id,
-        });
+        void onRefreshNotifications();
         onShowToast({
           title: "Document indexed",
           description: `${newDoc.name} (${newDoc.chunkCount} chunks)`,
@@ -579,20 +685,53 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         return;
       }
 
-      const words = text.trim().split(/\s+/).length;
+      const res = await authFetch("/api/documents/extract", {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        const parsedErr = await parseApiErrorResponse(
+          res,
+          "Failed to extract text from the attached file."
+        );
+        throw new Error(parsedErr.message);
+      }
+      const extracted = (await res.json()) as {
+        name?: string;
+        sizeLabel?: string;
+        mimeType?: string;
+        fileType?: string;
+        pageCount?: number | null;
+        wordCount?: number;
+        previewExcerpt?: string;
+        contentText: string;
+      };
+
       const newDoc: WorkspaceDocument = {
         id: `doc-${Date.now()}`,
-        name: attachedFile.name,
-        sizeLabel,
-        chunkCount: Math.max(1, Math.ceil(words / 180)),
+        name: extracted.name || attachedFile.name,
+        sizeLabel: extracted.sizeLabel || sizeLabel,
+        chunkCount: Math.max(1, Math.ceil((extracted.wordCount || 1) / 180)),
         status: "Indexed",
         uploadedAt: `Today, ${nowLabel}`,
-        mimeType: attachedFile.type || "text/plain",
-        contentText: text,
+        mimeType: extracted.mimeType || attachedFile.type || "text/plain",
+        fileType: extracted.fileType,
+        pageCount: extracted.pageCount ?? null,
+        contentText: extracted.contentText,
         storedInPgVector: false,
-        previewExcerpt: text.slice(0, 140).replace(/\s+/g, " ") + "...",
+        previewExcerpt:
+          extracted.previewExcerpt ||
+          extracted.contentText.slice(0, 180).replace(/\s+/g, " ") + "...",
       };
       onAddDocument(newDoc);
+      onAddNotification({
+        id: `notif-${Date.now()}`,
+        title: `${newDoc.name} loaded`,
+        subtitle: `${newDoc.chunkCount} chunks ready in session context`,
+        type: "success",
+        targetSection: "document-intelligence",
+        targetId: newDoc.id,
+      });
       setSelectedDocId(newDoc.id);
       if (prompt) setPendingDocQuery(prompt);
       onSelectSection("document-intelligence");
@@ -644,7 +783,11 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         authMode === "register" ? "/api/auth/register" : "/api/auth/login",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Requested-With": "XMLHttpRequest",
+          },
           body: JSON.stringify({
             email,
             password: authPassword,
@@ -1455,8 +1598,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     onSelectConversation={onSelectConversation}
                     onNewConversation={onNewConversation}
                     onDeleteConversation={onDeleteConversation}
-                    onUpdateConversation={(conv) => {
-                      onUpdateConversation(conv);
+                    onUpdateConversation={onUpdateConversation}
+                    onStreamComplete={() => {
                       void onRefreshInsights();
                     }}
                   />
@@ -1472,17 +1615,27 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     onConsumePendingQuery={() => setPendingDocQuery(null)}
                     onAddDocument={(doc) => {
                       onAddDocument(doc);
-                      onAddNotification({
-                        id: `notif-${Date.now()}`,
-                        title: `${doc.name} indexed`,
-                        subtitle: `${doc.chunkCount} chunks ready for Q&A`,
-                        type: "success",
-                        targetSection: "document-intelligence",
-                        targetId: doc.id,
-                      });
+                      if (!doc.storedInPgVector) {
+                        onAddNotification({
+                          id: `notif-${Date.now()}`,
+                          title: `${doc.name} loaded`,
+                          subtitle: `${doc.chunkCount} chunks ready for Q&A`,
+                          type: "success",
+                          targetSection: "document-intelligence",
+                          targetId: doc.id,
+                        });
+                      }
                       onShowToast({
                         title: "Document indexed",
                         description: `${doc.name} is ready for grounded Q&A.`,
+                        variant: "success",
+                      });
+                    }}
+                    onUpdateDocument={(doc) => {
+                      onUpdateDocument(doc);
+                      onShowToast({
+                        title: "Document reprocessed",
+                        description: `${doc.name} (${doc.chunkCount} chunks)`,
                         variant: "success",
                       });
                     }}
@@ -1508,38 +1661,32 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     onConsumePendingText={() => setPendingSummaryText(null)}
                     onSaveSummary={(sum) => {
                       onSaveSummary(sum);
-                      onAddNotification({
-                        id: `notif-${Date.now()}`,
-                        title: "Summary generated",
-                        subtitle: sum.title,
-                        type: "indigo",
-                        targetSection: "ai-summarizer",
-                        targetId: sum.id,
-                      });
                       onShowToast({
                         title: "Summary saved",
                         description: sum.title,
                         variant: "success",
                       });
                     }}
+                    onDeleteSummary={onDeleteSummary}
                   />
                 )}
 
                 {activeSection === "content-analysis" && (
                   <ContentAnalysisView
+                    analyses={analyses}
+                    initialSelectedAnalysisId={selectedAnalysisId}
                     pendingText={pendingAnalysisText}
                     authFetch={authFetch}
                     onConsumePendingText={() => setPendingAnalysisText(null)}
                     onSaveAnalysis={(rec) => {
-                      onRecordAnalysis();
-                      onAddNotification({
-                        id: `notif-${Date.now()}`,
-                        title: "Content analysis complete",
-                        subtitle: `${rec.sentimentLabel} · ${rec.themes.length} themes`,
-                        type: "indigo",
-                        targetSection: "content-analysis",
+                      onSaveAnalysis(rec);
+                      onShowToast({
+                        title: "Content analysis saved",
+                        description: `${rec.sentimentLabel} · ${rec.themes.length} themes`,
+                        variant: "success",
                       });
                     }}
+                    onDeleteAnalysis={onDeleteAnalysis}
                   />
                 )}
 
@@ -1557,6 +1704,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                         variant: "success",
                       });
                     }}
+                    onDeleteTemplate={onDeleteTemplate}
                   />
                 )}
 
@@ -1565,8 +1713,11 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                     conversations={conversations}
                     documents={documents}
                     summaries={summaries}
+                    analyses={analyses}
                     onOpenItem={handleNavigateWithTarget}
                     onDeleteConversation={onDeleteConversation}
+                    onDeleteSummary={onDeleteSummary}
+                    onDeleteAnalysis={onDeleteAnalysis}
                   />
                 )}
 

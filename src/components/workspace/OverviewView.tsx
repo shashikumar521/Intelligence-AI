@@ -41,7 +41,7 @@ const MODULE_OPTIONS: Array<{ label: string; value: WorkspaceSection }> = [
   { label: "Prompt Studio", value: "prompt-studio" },
 ];
 
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 export const OverviewView: React.FC<OverviewViewProps> = ({
   userName,
@@ -114,14 +114,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
     if (file.size > MAX_FILE_BYTES) {
       setValidationHint(
-        "File exceeds the 2 MB size limit. Upload a smaller UTF-8 text document."
+        "File exceeds the 4 MB size limit. Upload a smaller PDF or UTF-8 text document."
       );
       e.target.value = "";
       return;
     }
 
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
-    const allowedTextExts = new Set([
+    const allowedExts = new Set([
+      "pdf",
       "txt",
       "md",
       "csv",
@@ -132,14 +133,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       "xml",
       "html",
     ]);
+    const isPdf = ext === "pdf" || file.type.toLowerCase() === "application/pdf";
     const isTextMime =
       file.type.startsWith("text/") ||
       file.type === "application/json" ||
       file.type === "application/xml";
 
-    if (!isTextMime && !allowedTextExts.has(ext)) {
+    if (!isPdf && !isTextMime && !allowedExts.has(ext)) {
       setValidationHint(
-        `Unsupported file format (.${ext || "binary"}). Attach UTF-8 text files (.txt, .md, .csv, .json).`
+        `Unsupported file format (.${ext || "binary"}). Attach .pdf, .txt, .md, .csv, or .json files.`
       );
       e.target.value = "";
       return;
@@ -259,7 +261,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".txt,.md,.csv,.json"
+                accept=".pdf,.txt,.md,.csv,.json,application/pdf"
                 onChange={handleFileChange}
                 className="hidden"
               />
@@ -371,7 +373,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   value: insights.analysesCount,
                   detail:
                     insights.analysesCount > 0
-                      ? "Session content reports"
+                      ? "Saved content reports"
                       : "No reports yet",
                   pct:
                     totalItems > 0
@@ -609,7 +611,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 compact
                 icon={FileText}
                 title="No documents indexed yet"
-                description="Upload a UTF-8 text file to Document Intelligence to enable vector indexing and Q&A."
+                description="Upload a PDF or UTF-8 file (.pdf, .txt, .md, .csv, .json) to Document Intelligence to enable vector indexing and Q&A."
                 primaryAction={{
                   label: "Upload Document",
                   onClick: () => onNavigate("document-intelligence"),

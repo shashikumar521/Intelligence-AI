@@ -1,5 +1,13 @@
-import React, { useEffect, useState } from "react";
-import { Check, Copy, RotateCcw, Sparkles, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Copy,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import { BrandMark } from "../BrandMark";
 import { EmptyState } from "../EmptyState";
 import { BrandedLoader } from "../MotionPrimitives";
@@ -14,6 +22,7 @@ interface AiSummarizerViewProps {
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onConsumePendingText: () => void;
   onSaveSummary: (summary: SummaryRecord) => void;
+  onDeleteSummary?: (id: string) => void;
 }
 
 export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
@@ -23,6 +32,7 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
   authFetch,
   onConsumePendingText,
   onSaveSummary,
+  onDeleteSummary,
 }) => {
   const [sourceText, setSourceText] = useState("");
   const [lengthMode, setLengthMode] = useState<
@@ -41,14 +51,35 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
   );
   const [copied, setCopied] = useState(false);
 
+  const runningRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     if (initialSelectedSummaryId) {
       const match = summaries.find((s) => s.id === initialSelectedSummaryId);
       if (match) setActiveSummary(match);
+    } else if (
+      activeSummary &&
+      !summaries.some((s) => s.id === activeSummary.id)
+    ) {
+      setActiveSummary(summaries[0] || null);
     } else if (!activeSummary && summaries.length > 0) {
       setActiveSummary(summaries[0]);
     }
   }, [initialSelectedSummaryId, summaries]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    runningRef.current = false;
+    setLoading(false);
+  };
 
   const runSummarize = async (textToSummarize: string) => {
     const trimmed = textToSummarize.trim();
@@ -56,13 +87,20 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
       setErrorMsg("Paste or load content before summarizing.");
       return;
     }
+    if (runningRef.current) return;
 
+    runningRef.current = true;
     setLoading(true);
     setErrorMsg(null);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const res = await authFetch("/api/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           text: trimmed,
           length: lengthMode,
@@ -90,8 +128,10 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
         title: data.title || "Generated Summary",
         sourcePreview: trimmed.slice(0, 120),
         executiveSummary: data.executiveSummary || "",
-        keyTakeaways: data.keyTakeaways || [],
-        actionItems: data.actionItems || [],
+        keyTakeaways: Array.isArray(data.keyTakeaways)
+          ? data.keyTakeaways
+          : [],
+        actionItems: Array.isArray(data.actionItems) ? data.actionItems : [],
         originalWordCount: data.originalWordCount || 0,
         summaryWordCount: data.summaryWordCount || 0,
         lengthMode,
@@ -103,14 +143,21 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
       onSaveSummary(record);
       setActiveSummary(record);
     } catch (err) {
+      if ((err as Error)?.name === "AbortError") {
+        return;
+      }
       setErrorMsg(formatUserFacingError(err, "Failed to summarize text."));
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      runningRef.current = false;
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (pendingText && !loading) {
+    if (pendingText && !runningRef.current) {
       const txt = pendingText;
       setSourceText(txt);
       onConsumePendingText();
@@ -261,15 +308,27 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
               ? `${sourceText.trim().split(/\s+/).length} words`
               : "0 words"}
           </span>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void runSummarize(sourceText)}
-            className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>{loading ? "Summarizing..." : "Generate Summary"}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {loading && (
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>Cancel</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void runSummarize(sourceText)}
+              className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>{loading ? "Summarizing..." : "Generate Summary"}</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -312,7 +371,7 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
               </div>
 
               <div className="rounded-xl bg-surface border border-outline p-4">
-                <p className="font-body text-body-lg text-on-surface leading-relaxed">
+                <p className="font-body text-body-lg text-on-surface leading-relaxed whitespace-pre-wrap">
                   {activeSummary.executiveSummary}
                 </p>
               </div>
@@ -364,23 +423,38 @@ export const AiSummarizerView: React.FC<AiSummarizerViewProps> = ({
             </span>
             <div className="divide-y divide-outline max-h-64 overflow-y-auto">
               {summaries.map((item) => (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => setActiveSummary(item)}
-                  className={`w-full text-left py-2.5 px-3 rounded-xl transition-colors ${
+                  className={`flex items-center justify-between gap-2 py-2 px-2.5 rounded-xl transition-colors ${
                     activeSummary?.id === item.id
                       ? "bg-primary-container/70 text-primary"
                       : "hover:bg-surface-hover text-on-surface"
                   }`}
                 >
-                  <div className="font-title text-title-md truncate">
-                    {item.title}
-                  </div>
-                  <div className="font-label text-label-md text-on-surface-muted tabular-nums">
-                    {item.createdAt} · {item.keyTakeaways.length} takeaways
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSummary(item)}
+                    className="flex-1 min-w-0 text-left"
+                  >
+                    <div className="font-title text-title-md truncate">
+                      {item.title}
+                    </div>
+                    <div className="font-label text-label-md text-on-surface-muted tabular-nums">
+                      {item.createdAt} · {item.lengthMode} ·{" "}
+                      {item.keyTakeaways.length} takeaways
+                    </div>
+                  </button>
+                  {onDeleteSummary && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${item.title}`}
+                      onClick={() => onDeleteSummary(item.id)}
+                      className="p-1.5 rounded-lg text-on-surface-muted hover:text-error shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           </div>

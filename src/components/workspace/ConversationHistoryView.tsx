@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  BarChart3,
   FileText,
   History,
   MessageSquare,
@@ -10,6 +11,7 @@ import {
 import { BrandMark } from "../BrandMark";
 import { EmptyState } from "../EmptyState";
 import type {
+  AnalysisRecord,
   Conversation,
   SummaryRecord,
   WorkspaceDocument,
@@ -20,8 +22,11 @@ interface ConversationHistoryViewProps {
   conversations: Conversation[];
   documents: WorkspaceDocument[];
   summaries: SummaryRecord[];
+  analyses: AnalysisRecord[];
   onOpenItem: (section: WorkspaceSection, targetId?: string) => void;
   onDeleteConversation: (id: string) => void;
+  onDeleteSummary?: (id: string) => void;
+  onDeleteAnalysis?: (id: string) => void;
 }
 
 export const ConversationHistoryView: React.FC<
@@ -30,13 +35,16 @@ export const ConversationHistoryView: React.FC<
   conversations,
   documents,
   summaries,
+  analyses,
   onOpenItem,
   onDeleteConversation,
+  onDeleteSummary,
+  onDeleteAnalysis,
 }) => {
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "chat" | "docs" | "summaries">(
-    "all"
-  );
+  const [filter, setFilter] = useState<
+    "all" | "chat" | "docs" | "summaries" | "analyses"
+  >("all");
 
   const q = query.trim().toLowerCase();
 
@@ -64,8 +72,20 @@ export const ConversationHistoryView: React.FC<
         s.executiveSummary.toLowerCase().includes(q))
   );
 
+  const matchingAnalyses = analyses.filter(
+    (a) =>
+      (filter === "all" || filter === "analyses") &&
+      (!q ||
+        a.title.toLowerCase().includes(q) ||
+        a.overview.toLowerCase().includes(q) ||
+        a.sentimentLabel.toLowerCase().includes(q))
+  );
+
   const totalResults =
-    matchingConvs.length + matchingDocs.length + matchingSummaries.length;
+    matchingConvs.length +
+    matchingDocs.length +
+    matchingSummaries.length +
+    matchingAnalyses.length;
 
   return (
     <div className="flex flex-col gap-gutter-lg">
@@ -89,6 +109,7 @@ export const ConversationHistoryView: React.FC<
               { id: "chat", label: "Chats" },
               { id: "docs", label: "Documents" },
               { id: "summaries", label: "Summaries" },
+              { id: "analyses", label: "Analyses" },
             ] as const
           ).map((tab) => (
             <button
@@ -119,7 +140,7 @@ export const ConversationHistoryView: React.FC<
             description={
               query.trim()
                 ? "Try another keyword or clear your search filter."
-                : "Every chat thread, indexed document, and saved summary in your workspace is organized here for instant recall."
+                : "Every chat thread, indexed document, saved summary, and content analysis report in your workspace is organized here for instant recall."
             }
             primaryAction={
               query.trim()
@@ -195,33 +216,88 @@ export const ConversationHistoryView: React.FC<
                     {doc.name}
                   </span>
                   <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
-                    Document Intelligence · {doc.sizeLabel} · {doc.chunkCount}{" "}
-                    chunks · {doc.uploadedAt}
+                    Document Intelligence · {doc.sizeLabel}
+                    {typeof doc.pageCount === "number" && doc.pageCount > 0
+                      ? ` · ${doc.pageCount} ${
+                          doc.pageCount === 1 ? "page" : "pages"
+                        }`
+                      : ""}{" "}
+                    · {doc.chunkCount} chunks · {doc.uploadedAt}
                   </span>
                 </div>
               </button>
             ))}
 
             {matchingSummaries.map((sum) => (
-              <button
+              <div
                 key={sum.id}
-                type="button"
-                onClick={() => onOpenItem("ai-summarizer", sum.id)}
-                className="w-full text-left flex items-start gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
+                className="flex items-center justify-between gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
               >
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
-                  <Sparkles className="w-[18px] h-[18px]" />
-                </span>
-                <div className="flex flex-col min-w-0">
-                  <span className="font-title text-title-md text-on-surface truncate">
-                    {sum.title}
+                <button
+                  type="button"
+                  onClick={() => onOpenItem("ai-summarizer", sum.id)}
+                  className="flex items-start gap-3 text-left min-w-0 flex-1"
+                >
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
+                    <Sparkles className="w-[18px] h-[18px]" />
                   </span>
-                  <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
-                    AI Summarizer · {sum.keyTakeaways.length} takeaways ·{" "}
-                    {sum.createdAt}
+                  <div className="flex flex-col min-w-0">
+                    <span className="font-title text-title-md text-on-surface truncate">
+                      {sum.title}
+                    </span>
+                    <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
+                      AI Summarizer · {sum.keyTakeaways.length} takeaways ·{" "}
+                      {sum.createdAt}
+                    </span>
+                  </div>
+                </button>
+                {onDeleteSummary && (
+                  <button
+                    type="button"
+                    aria-label={`Delete ${sum.title}`}
+                    onClick={() => onDeleteSummary(sum.id)}
+                    className="p-2 rounded-lg text-on-surface-muted hover:text-error shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+
+            {matchingAnalyses.map((ana) => (
+              <div
+                key={ana.id}
+                className="flex items-center justify-between gap-3 p-gutter-md hover:bg-surface-hover/55 transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenItem("content-analysis", ana.id)}
+                  className="flex items-start gap-3 text-left min-w-0 flex-1"
+                >
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary-container text-brand-indigo shrink-0">
+                    <BarChart3 className="w-[18px] h-[18px]" />
                   </span>
-                </div>
-              </button>
+                  <div className="flex flex-col min-w-0">
+                    <span className="font-title text-title-md text-on-surface truncate">
+                      {ana.title}
+                    </span>
+                    <span className="font-body text-body-md text-on-surface-muted truncate tabular-nums">
+                      Content Analysis · {ana.sentimentLabel} ·{" "}
+                      {ana.themes.length} themes · {ana.createdAt}
+                    </span>
+                  </div>
+                </button>
+                {onDeleteAnalysis && (
+                  <button
+                    type="button"
+                    aria-label={`Delete ${ana.title}`}
+                    onClick={() => onDeleteAnalysis(ana.id)}
+                    className="p-2 rounded-lg text-on-surface-muted hover:text-error shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             ))}
           </>
         )}

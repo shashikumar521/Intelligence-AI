@@ -35,6 +35,8 @@ export interface WorkspaceDocument {
   status: "Indexed" | "Processing";
   uploadedAt: string;
   mimeType: string;
+  fileType?: string;
+  pageCount?: number | null;
   contentText?: string;
   blobPathname?: string;
   storedInPgVector?: boolean;
@@ -57,6 +59,7 @@ export interface SummaryRecord {
 export interface AnalysisRecord {
   id: string;
   title: string;
+  focus?: string;
   overview: string;
   sentimentLabel: string;
   sentimentRationale: string;
@@ -83,6 +86,7 @@ export interface PromptTemplate {
   fewShotExamples?: FewShotExample[];
   outputFormat: "markdown" | "json" | "plain";
   thinkingLevel: ThinkingDepth;
+  isCustom?: boolean;
 }
 
 export interface WorkspaceActivityItem {

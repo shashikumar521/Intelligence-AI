@@ -6,12 +6,14 @@ import { BrandedLoader } from "./components/MotionPrimitives";
 import { getPathForRoute, parseLocationPath } from "./router";
 import { DEFAULT_USER, SEED_PROMPT_TEMPLATES } from "./data/seedData";
 import type {
+  AnalysisRecord,
   AppRoute,
   Conversation,
   IntegrationStatus,
   NotificationItem,
   PromptTemplate,
   SummaryRecord,
+  ThinkingDepth,
   ToastMessage,
   UserProfile,
   WorkspaceDocument,
@@ -31,7 +33,7 @@ const PrivacySecurityPage = lazy(() =>
   }))
 );
 
-const STORAGE_PREFIX = "intelligence_ai_workspace_v3";
+const STORAGE_PREFIX = "intelligence_ai_workspace_v4";
 
 interface PersistedWorkspaceCache {
   user: UserProfile;
@@ -39,6 +41,7 @@ interface PersistedWorkspaceCache {
   activeConversationId: string;
   documents: WorkspaceDocument[];
   summaries: SummaryRecord[];
+  analyses: AnalysisRecord[];
   templates: PromptTemplate[];
 }
 
@@ -59,6 +62,7 @@ function loadWorkspaceCache(email?: string): PersistedWorkspaceCache {
         activeConversationId: parsed.activeConversationId || "",
         documents: Array.isArray(parsed.documents) ? parsed.documents : [],
         summaries: Array.isArray(parsed.summaries) ? parsed.summaries : [],
+        analyses: Array.isArray(parsed.analyses) ? parsed.analyses : [],
         templates:
           Array.isArray(parsed.templates) && parsed.templates.length > 0
             ? parsed.templates
@@ -74,6 +78,7 @@ function loadWorkspaceCache(email?: string): PersistedWorkspaceCache {
     activeConversationId: "",
     documents: [],
     summaries: [],
+    analyses: [],
     templates: SEED_PROMPT_TEMPLATES,
   };
 }
@@ -111,6 +116,21 @@ function formatTimeOnly(iso: string): string {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function mergeTemplates(
+  serverTemplates: PromptTemplate[]
+): PromptTemplate[] {
+  const map = new Map<string, PromptTemplate>();
+  for (const tpl of serverTemplates) {
+    map.set(tpl.id, { ...tpl, isCustom: true });
+  }
+  for (const seed of SEED_PROMPT_TEMPLATES) {
+    if (!map.has(seed.id)) {
+      map.set(seed.id, seed);
+    }
+  }
+  return Array.from(map.values());
+}
+
 const SECTION_TITLE_MAP: Record<WorkspaceSection, string> = {
   overview: "Overview",
   "ai-chat": "AI Chat",
@@ -137,10 +157,10 @@ export default function App() {
   const [user, setUser] = useState<UserProfile>(initialCache.user);
   const [isGuestSession, setIsGuestSession] = useState(true);
 
-  // Auth bearer token held strictly in memory (never written to localStorage/sessionStorage)
+  // Auth bearer token held strictly in memory (restored across refreshes via HttpOnly session cookie)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const authTokenRef = useRef<string | null>(null);
-  const guestBootstrapPromiseRef = useRef<Promise<string | null> | null>(null);
+  const sessionBootstrapPromiseRef = useRef<Promise<string | null> | null>(null);
 
   const [conversations, setConversations] = useState<Conversation[]>(
     initialCache.conversations
@@ -153,6 +173,9 @@ export default function App() {
   );
   const [summaries, setSummaries] = useState<SummaryRecord[]>(
     initialCache.summaries
+  );
+  const [analyses, setAnalyses] = useState<AnalysisRecord[]>(
+    initialCache.analyses
   );
   const [templates, setTemplates] = useState<PromptTemplate[]>(
     initialCache.templates
@@ -171,16 +194,13 @@ export default function App() {
   const [hydrating, setHydrating] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const showToast = useCallback(
-    (toast: Omit<ToastMessage, "id">) => {
-      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4500);
-    },
-    []
-  );
+  const showToast = useCallback((toast: Omit<ToastMessage, "id">) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -213,46 +233,112 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const ensureAuthToken = useCallback(async (): Promise<string | null> => {
-    if (authTokenRef.current) return authTokenRef.current;
-    if (guestBootstrapPromiseRef.current) {
-      return guestBootstrapPromiseRef.current;
-    }
+  const applySessionPayload = useCallback(
+    (data: {
+      token: string;
+      user: {
+        id: string;
+        email: string;
+        name: string;
+        isGuest: boolean;
+        defaultModule?: string;
+        defaultThinking?: string;
+      };
+    }) => {
+      authTokenRef.current = data.token;
+      setAuthToken(data.token);
+      setIsGuestSession(data.user.isGuest);
+      setUser((prev) => ({
+        ...prev,
+        id: data.user.id,
+        name: data.user.name,
+        email: data.user.email,
+        initials: deriveInitials(data.user.name),
+        isGuest: data.user.isGuest,
+        defaultModule:
+          (data.user.defaultModule as WorkspaceSection) || prev.defaultModule,
+        defaultThinking:
+          (data.user.defaultThinking as ThinkingDepth) || prev.defaultThinking,
+      }));
+      return data.token;
+    },
+    []
+  );
 
-    const promise = (async () => {
-      try {
-        const res = await fetch("/api/auth/guest", { method: "POST" });
-        if (!res.ok) return null;
-        const data = (await res.json()) as AuthSessionPayload;
-        authTokenRef.current = data.token;
-        setAuthToken(data.token);
-        setIsGuestSession(true);
-        setUser((prev) => ({
-          ...prev,
-          name: data.user.name,
-          email: data.user.email,
-          initials: deriveInitials(data.user.name),
-        }));
-        return data.token;
-      } catch {
-        return null;
-      } finally {
-        guestBootstrapPromiseRef.current = null;
+  // Restore existing HttpOnly cookie session first, or create an isolated guest session
+  const ensureAuthToken = useCallback(
+    async (allowGuestFallback = true): Promise<string | null> => {
+      if (authTokenRef.current) return authTokenRef.current;
+      if (sessionBootstrapPromiseRef.current) {
+        return sessionBootstrapPromiseRef.current;
       }
-    })();
 
-    guestBootstrapPromiseRef.current = promise;
-    return promise;
-  }, []);
+      const promise = (async () => {
+        try {
+          const sessionRes = await fetch("/api/auth/session", {
+            credentials: "include",
+          });
+          if (sessionRes.ok) {
+            const sessionData = (await sessionRes.json()) as {
+              authenticated?: boolean;
+              token?: string;
+              user?: {
+                id: string;
+                email: string;
+                name: string;
+                isGuest: boolean;
+                defaultModule?: string;
+                defaultThinking?: string;
+              };
+            };
+            if (
+              sessionData.authenticated &&
+              sessionData.token &&
+              sessionData.user
+            ) {
+              return applySessionPayload({
+                token: sessionData.token,
+                user: sessionData.user,
+              });
+            }
+          }
+
+          if (!allowGuestFallback) return null;
+
+          const res = await fetch("/api/auth/guest", {
+            method: "POST",
+            credentials: "include",
+            headers: { "X-Requested-With": "XMLHttpRequest" },
+          });
+          if (!res.ok) return null;
+          const data = (await res.json()) as AuthSessionPayload;
+          return applySessionPayload(data);
+        } catch {
+          return null;
+        } finally {
+          sessionBootstrapPromiseRef.current = null;
+        }
+      })();
+
+      sessionBootstrapPromiseRef.current = promise;
+      return promise;
+    },
+    [applySessionPayload]
+  );
 
   const authFetch = useCallback(
     async (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const token = await ensureAuthToken();
+      const token = await ensureAuthToken(true);
       const headers = new Headers(init.headers);
+      headers.set("X-Requested-With", "XMLHttpRequest");
       if (token) {
         headers.set("Authorization", `Bearer ${token}`);
       }
-      const response = await fetch(input, { ...init, headers });
+      const response = await fetch(input, {
+        ...init,
+        headers,
+        credentials: "include",
+      });
       if (response.status === 401 && authTokenRef.current) {
         authTokenRef.current = null;
         setAuthToken(null);
@@ -262,7 +348,7 @@ export default function App() {
     [ensureAuthToken]
   );
 
-  // Fetch public integration status on mount
+  // Fetch public integration status and restore existing session cookie on mount
   useEffect(() => {
     fetch("/api/status")
       .then((res) => (res.ok ? res.json() : null))
@@ -270,153 +356,222 @@ export default function App() {
         if (status) setIntegrationStatus(status);
       })
       .catch(() => {});
+
+    void ensureAuthToken(route === "workspace");
   }, []);
 
   // Automatically create guest session when entering workspace unauthenticated
   useEffect(() => {
     if (route === "workspace" && !authTokenRef.current) {
-      void ensureAuthToken();
+      void ensureAuthToken(true);
     }
   }, [route, ensureAuthToken]);
 
-  const hydrateWorkspaceFromServer = useCallback(
-    async (token: string) => {
-      setHydrating(true);
-      const headers = { Authorization: `Bearer ${token}` };
-
-      try {
-        const [docsRes, convsRes, sumsRes, notifsRes, insightsRes] =
-          await Promise.all([
-            fetch("/api/documents", { headers }).catch(() => null),
-            fetch("/api/conversations", { headers }).catch(() => null),
-            fetch("/api/summaries", { headers }).catch(() => null),
-            fetch("/api/notifications", { headers }).catch(() => null),
-            fetch("/api/insights", { headers }).catch(() => null),
-          ]);
-
-        if (docsRes?.ok) {
-          const docsData = (await docsRes.json().catch(() => null)) as {
-            documents?: Array<{
-              id: string;
-              name: string;
-              sizeLabel: string;
-              mimeType: string;
-              chunkCount: number;
-              previewExcerpt: string;
-              uploadedAt: string;
-            }>;
-          } | null;
-          if (docsData?.documents) {
-            setDocuments(
-              docsData.documents.map((d) => ({
-                id: d.id,
-                name: d.name,
-                sizeLabel: d.sizeLabel,
-                chunkCount: d.chunkCount,
-                status: "Indexed",
-                uploadedAt: formatDateLabel(d.uploadedAt),
-                mimeType: d.mimeType,
-                storedInPgVector: true,
-                previewExcerpt: d.previewExcerpt,
-              }))
-            );
-          }
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const res = await authFetch("/api/notifications");
+      if (res.ok) {
+        const data = (await res.json()) as {
+          notifications?: NotificationItem[];
+        };
+        if (data.notifications) {
+          setNotifications(
+            data.notifications.map((n) => ({
+              ...n,
+              createdAt: formatDateLabel(n.createdAt),
+            }))
+          );
         }
+      }
+    } catch {
+      // ignore
+    }
+  }, [authFetch]);
 
-        if (convsRes?.ok) {
-          const convsData = (await convsRes.json().catch(() => null)) as {
-            conversations?: Array<{
-              id: string;
-              title: string;
-              systemInstruction: string | null;
-              updatedAt: string;
-              messages: Array<{
-                id: string;
-                role: "user" | "model";
-                text: string;
-                createdAt: string;
-              }>;
-            }>;
-          } | null;
-          if (convsData?.conversations) {
-            const mapped: Conversation[] = convsData.conversations.map((c) => ({
-              id: c.id,
-              title: c.title,
-              systemInstruction: c.systemInstruction || undefined,
-              updatedAt: formatDateLabel(c.updatedAt),
-              messages: c.messages.map((m) => ({
-                id: m.id,
-                role: m.role,
-                text: m.text,
-                timestamp: formatTimeOnly(m.createdAt),
-              })),
-            }));
-            setConversations(mapped);
-            setActiveConversationId((prev) =>
-              mapped.some((c) => c.id === prev) ? prev : mapped[0]?.id || ""
-            );
-          }
+  const hydrateWorkspaceFromServer = useCallback(async (token: string) => {
+    setHydrating(true);
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      "X-Requested-With": "XMLHttpRequest",
+    };
+
+    try {
+      const [
+        docsRes,
+        convsRes,
+        sumsRes,
+        analysesRes,
+        promptsRes,
+        notifsRes,
+        insightsRes,
+      ] = await Promise.all([
+        fetch("/api/documents", { headers, credentials: "include" }).catch(
+          () => null
+        ),
+        fetch("/api/conversations", { headers, credentials: "include" }).catch(
+          () => null
+        ),
+        fetch("/api/summaries", { headers, credentials: "include" }).catch(
+          () => null
+        ),
+        fetch("/api/analyses", { headers, credentials: "include" }).catch(
+          () => null
+        ),
+        fetch("/api/prompts", { headers, credentials: "include" }).catch(
+          () => null
+        ),
+        fetch("/api/notifications", { headers, credentials: "include" }).catch(
+          () => null
+        ),
+        fetch("/api/insights", { headers, credentials: "include" }).catch(
+          () => null
+        ),
+      ]);
+
+      if (docsRes?.ok) {
+        const docsData = (await docsRes.json().catch(() => null)) as {
+          documents?: Array<{
+            id: string;
+            name: string;
+            sizeLabel: string;
+            mimeType: string;
+            fileType?: string;
+            pageCount?: number | null;
+            blobPathname?: string | null;
+            chunkCount: number;
+            previewExcerpt: string;
+            uploadedAt: string;
+          }>;
+        } | null;
+        if (docsData?.documents) {
+          setDocuments(
+            docsData.documents.map((d) => ({
+              id: d.id,
+              name: d.name,
+              sizeLabel: d.sizeLabel,
+              chunkCount: d.chunkCount,
+              status: "Indexed",
+              uploadedAt: formatDateLabel(d.uploadedAt),
+              mimeType: d.mimeType,
+              fileType: d.fileType,
+              pageCount: d.pageCount ?? null,
+              blobPathname: d.blobPathname || undefined,
+              storedInPgVector: true,
+              previewExcerpt: d.previewExcerpt,
+            }))
+          );
         }
+      }
 
-        if (sumsRes?.ok) {
-          const sumsData = (await sumsRes.json().catch(() => null)) as {
-            summaries?: Array<{
+      if (convsRes?.ok) {
+        const convsData = (await convsRes.json().catch(() => null)) as {
+          conversations?: Array<{
+            id: string;
+            title: string;
+            systemInstruction: string | null;
+            updatedAt: string;
+            messages: Array<{
               id: string;
-              title: string;
-              sourcePreview: string;
-              executiveSummary: string;
-              keyTakeaways: string[];
-              actionItems: string[];
-              originalWordCount: number;
-              summaryWordCount: number;
-              lengthMode: "concise" | "balanced" | "comprehensive";
+              role: "user" | "model";
+              text: string;
               createdAt: string;
             }>;
-          } | null;
-          if (sumsData?.summaries) {
-            setSummaries(
-              sumsData.summaries.map((s) => ({
-                ...s,
-                createdAt: formatDateLabel(s.createdAt),
-              }))
-            );
-          }
+          }>;
+        } | null;
+        if (convsData?.conversations) {
+          const mapped: Conversation[] = convsData.conversations.map((c) => ({
+            id: c.id,
+            title: c.title,
+            systemInstruction: c.systemInstruction || undefined,
+            updatedAt: formatDateLabel(c.updatedAt),
+            messages: c.messages.map((m) => ({
+              id: m.id,
+              role: m.role,
+              text: m.text,
+              timestamp: formatTimeOnly(m.createdAt),
+            })),
+          }));
+          setConversations(mapped);
+          setActiveConversationId((prev) =>
+            mapped.some((c) => c.id === prev) ? prev : mapped[0]?.id || ""
+          );
         }
-
-        if (notifsRes?.ok) {
-          const notifsData = (await notifsRes.json().catch(() => null)) as {
-            notifications?: NotificationItem[];
-          } | null;
-          if (notifsData?.notifications) {
-            setNotifications(
-              notifsData.notifications.map((n) => ({
-                ...n,
-                createdAt: formatDateLabel(n.createdAt),
-              }))
-            );
-          }
-        }
-
-        if (insightsRes?.ok) {
-          const insData = (await insightsRes.json().catch(() => null)) as {
-            insights?: Omit<WorkspaceInsights, "analysesCount"> & {
-              analysesCount?: number;
-            };
-          } | null;
-          if (insData?.insights) {
-            setInsights((prev) => ({
-              ...insData.insights!,
-              analysesCount:
-                insData.insights!.analysesCount ?? prev.analysesCount,
-            }));
-          }
-        }
-      } finally {
-        setHydrating(false);
       }
-    },
-    []
-  );
+
+      if (sumsRes?.ok) {
+        const sumsData = (await sumsRes.json().catch(() => null)) as {
+          summaries?: Array<{
+            id: string;
+            title: string;
+            sourcePreview: string;
+            executiveSummary: string;
+            keyTakeaways: string[];
+            actionItems: string[];
+            originalWordCount: number;
+            summaryWordCount: number;
+            lengthMode: "concise" | "balanced" | "comprehensive";
+            createdAt: string;
+          }>;
+        } | null;
+        if (sumsData?.summaries) {
+          setSummaries(
+            sumsData.summaries.map((s) => ({
+              ...s,
+              createdAt: formatDateLabel(s.createdAt),
+            }))
+          );
+        }
+      }
+
+      if (analysesRes?.ok) {
+        const anaData = (await analysesRes.json().catch(() => null)) as {
+          analyses?: AnalysisRecord[];
+        } | null;
+        if (anaData?.analyses) {
+          setAnalyses(
+            anaData.analyses.map((a) => ({
+              ...a,
+              createdAt: formatDateLabel(a.createdAt),
+            }))
+          );
+        }
+      }
+
+      if (promptsRes?.ok) {
+        const pData = (await promptsRes.json().catch(() => null)) as {
+          templates?: PromptTemplate[];
+        } | null;
+        if (pData?.templates) {
+          setTemplates(mergeTemplates(pData.templates));
+        }
+      }
+
+      if (notifsRes?.ok) {
+        const notifsData = (await notifsRes.json().catch(() => null)) as {
+          notifications?: NotificationItem[];
+        } | null;
+        if (notifsData?.notifications) {
+          setNotifications(
+            notifsData.notifications.map((n) => ({
+              ...n,
+              createdAt: formatDateLabel(n.createdAt),
+            }))
+          );
+        }
+      }
+
+      if (insightsRes?.ok) {
+        const insData = (await insightsRes.json().catch(() => null)) as {
+          insights?: WorkspaceInsights;
+        } | null;
+        if (insData?.insights) {
+          setInsights(insData.insights);
+        }
+      }
+    } finally {
+      setHydrating(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (authToken) {
@@ -429,15 +584,10 @@ export default function App() {
       const res = await authFetch("/api/insights");
       if (res.ok) {
         const data = (await res.json()) as {
-          insights?: Omit<WorkspaceInsights, "analysesCount"> & {
-            analysesCount?: number;
-          };
+          insights?: WorkspaceInsights;
         };
         if (data.insights) {
-          setInsights((prev) => ({
-            ...data.insights!,
-            analysesCount: data.insights!.analysesCount ?? prev.analysesCount,
-          }));
+          setInsights(data.insights);
         }
       }
     } catch {
@@ -455,6 +605,7 @@ export default function App() {
         activeConversationId,
         documents,
         summaries,
+        analyses,
         templates,
       };
       localStorage.setItem(key, JSON.stringify(payload));
@@ -468,6 +619,7 @@ export default function App() {
     activeConversationId,
     documents,
     summaries,
+    analyses,
     templates,
   ]);
 
@@ -485,19 +637,11 @@ export default function App() {
   };
 
   const handleEnterWorkspace = (targetSection?: WorkspaceSection) => {
-    navigate("workspace", targetSection || "overview");
+    navigate("workspace", targetSection || user.defaultModule || "overview");
   };
 
   const handleAuthSuccess = (auth: AuthSessionPayload) => {
-    authTokenRef.current = auth.token;
-    setAuthToken(auth.token);
-    setIsGuestSession(auth.user.isGuest);
-    setUser((prev) => ({
-      ...prev,
-      name: auth.user.name,
-      email: auth.user.email,
-      initials: deriveInitials(auth.user.name),
-    }));
+    applySessionPayload(auth);
     showToast({
       title: `Signed in as ${auth.user.name}`,
       description: "Your account-isolated workspace is ready.",
@@ -506,7 +650,16 @@ export default function App() {
     navigate("workspace", "overview");
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+    } catch {
+      // ignore logout network error
+    }
     authTokenRef.current = null;
     setAuthToken(null);
     setIsGuestSession(true);
@@ -515,6 +668,8 @@ export default function App() {
     setActiveConversationId("");
     setDocuments([]);
     setSummaries([]);
+    setAnalyses([]);
+    setTemplates(SEED_PROMPT_TEMPLATES);
     setNotifications([]);
     setInsights({
       totalConversations: 0,
@@ -526,7 +681,7 @@ export default function App() {
     });
     showToast({
       title: "Signed out",
-      description: "Session token cleared from memory.",
+      description: "Session cleared safely.",
       variant: "info",
     });
     navigate("home", "overview");
@@ -539,7 +694,11 @@ export default function App() {
         const res = await authFetch("/api/auth/profile", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: next.name }),
+          body: JSON.stringify({
+            name: next.name,
+            defaultModule: next.defaultModule,
+            defaultThinking: next.defaultThinking,
+          }),
         });
         if (res.ok) {
           const data = (await res.json()) as AuthSessionPayload;
@@ -554,7 +713,7 @@ export default function App() {
 
   const handleNewConversation = (): Conversation => {
     const newConv: Conversation = {
-      id: `conv-${Date.now()}`,
+      id: `conv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: "New Conversation",
       updatedAt: `Today, ${new Date().toLocaleTimeString([], {
         hour: "numeric",
@@ -589,6 +748,63 @@ export default function App() {
       if (!exists) return [updated, ...prev];
       return prev.map((c) => (c.id === updated.id ? updated : c));
     });
+  };
+
+  const handleDeleteSummary = (id: string) => {
+    authFetch(`/api/summaries/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    })
+      .then(() => refreshInsights())
+      .catch(() => {});
+    setSummaries((prev) => prev.filter((s) => s.id !== id));
+  };
+
+  const handleDeleteAnalysis = (id: string) => {
+    authFetch(`/api/analyses/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    })
+      .then(() => refreshInsights())
+      .catch(() => {});
+    setAnalyses((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const handleAddTemplate = async (tpl: PromptTemplate) => {
+    setTemplates((prev) => {
+      const filtered = prev.filter((t) => t.id !== tpl.id);
+      return [{ ...tpl, isCustom: true }, ...filtered];
+    });
+
+    try {
+      const res = await authFetch("/api/prompts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(tpl),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { template?: PromptTemplate };
+        if (data.template) {
+          setTemplates((prev) => {
+            const filtered = prev.filter(
+              (t) => t.id !== tpl.id && t.id !== data.template!.id
+            );
+            return [{ ...data.template!, isCustom: true }, ...filtered];
+          });
+        }
+      }
+    } catch {
+      // keep locally cached if offline
+    }
+  };
+
+  const handleDeleteTemplate = async (id: string) => {
+    setTemplates((prev) => prev.filter((t) => t.id !== id));
+    try {
+      await authFetch(`/api/prompts/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    } catch {
+      // non-blocking
+    }
   };
 
   const handleAddNotification = useCallback(
@@ -661,10 +877,11 @@ export default function App() {
     setActiveConversationId("");
     setDocuments([]);
     setSummaries([]);
+    setAnalyses([]);
     setTemplates(SEED_PROMPT_TEMPLATES);
     showToast({
       title: "Local workspace cache cleared",
-      description: "Browser cache reset to clean defaults.",
+      description: "Browser cache reset and re-synced with server.",
       variant: "info",
     });
     if (authTokenRef.current) {
@@ -710,13 +927,14 @@ export default function App() {
               onDismissToast={dismissToast}
               onShowToast={showToast}
               onRefreshInsights={refreshInsights}
+              onRefreshNotifications={refreshNotifications}
               onSelectSection={(nextSec) => navigate("workspace", nextSec)}
               onReturnHome={() => navigate("home", "overview")}
               onOpenSecurity={() => navigate("privacy-security")}
-              onSignOut={handleSignOut}
+              onSignOut={() => void handleSignOut()}
               onAuthSuccess={handleAuthSuccess}
               user={user}
-              onUpdateUser={handleUpdateUser}
+              onUpdateUser={(next) => void handleUpdateUser(next)}
               conversations={conversations}
               activeConversationId={activeConversationId}
               onSelectConversation={setActiveConversationId}
@@ -727,6 +945,13 @@ export default function App() {
               onAddDocument={(doc) => {
                 setDocuments((prev) => [doc, ...prev]);
                 void refreshInsights();
+                void refreshNotifications();
+              }}
+              onUpdateDocument={(updatedDoc) => {
+                setDocuments((prev) =>
+                  prev.map((d) => (d.id === updatedDoc.id ? updatedDoc : d))
+                );
+                void refreshInsights();
               }}
               onRemoveDocument={(id) => {
                 setDocuments((prev) => prev.filter((d) => d.id !== id));
@@ -736,15 +961,19 @@ export default function App() {
               onSaveSummary={(sum) => {
                 setSummaries((prev) => [sum, ...prev]);
                 void refreshInsights();
+                void refreshNotifications();
               }}
-              onRecordAnalysis={() =>
-                setInsights((prev) => ({
-                  ...prev,
-                  analysesCount: prev.analysesCount + 1,
-                }))
-              }
+              onDeleteSummary={handleDeleteSummary}
+              analyses={analyses}
+              onSaveAnalysis={(rec) => {
+                setAnalyses((prev) => [rec, ...prev]);
+                void refreshInsights();
+                void refreshNotifications();
+              }}
+              onDeleteAnalysis={handleDeleteAnalysis}
               templates={templates}
-              onAddTemplate={(tpl) => setTemplates((prev) => [tpl, ...prev])}
+              onAddTemplate={(tpl) => void handleAddTemplate(tpl)}
+              onDeleteTemplate={(id) => void handleDeleteTemplate(id)}
               notifications={notifications}
               onAddNotification={handleAddNotification}
               onMarkNotificationRead={handleMarkNotificationRead}

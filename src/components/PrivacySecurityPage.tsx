@@ -26,11 +26,11 @@ const TRUST_PILLARS = [
     icon: FileSearch,
     title: "How User Documents Are Processed",
     summary:
-      "Uploaded UTF-8 text files (.txt, .md, .csv, .json, .log, .yaml, .xml, .html) are validated on type and size (up to 2 MB / 250,000 characters), split into overlapping 900-character segments, and embedded with Cloudflare Workers AI (@cf/baai/bge-m3, 1024 dimensions).",
+      "Uploaded PDF (.pdf) and UTF-8 text files (.txt, .md, .csv, .json, .log, .yaml, .xml, .html) are validated on extension, MIME type, magic bytes (%PDF-), and size (up to 4 MB), parsed per page, split into overlapping 900-character segments, and embedded with Cloudflare Workers AI (@cf/baai/bge-m3, 1024 dimensions).",
     details: [
-      "Binary executables and oversized payloads are rejected by the server before ingestion.",
-      "Document chunks and embeddings are stored in PostgreSQL (pgvector) scoped strictly to your account's owner ID.",
-      "When BLOB_READ_WRITE_TOKEN is configured, uploaded originals use private object storage pathnames.",
+      "Corrupted, encrypted, binary-spoofed, oversized, and image-only scanned PDFs (no OCR text layer) are rejected with clear error messages before indexing.",
+      "Document chunks, page numbers, and embeddings are stored in PostgreSQL (pgvector) scoped strictly to your account's owner ID.",
+      "When BLOB_READ_WRITE_TOKEN is configured, uploaded originals are stored using private Vercel Blob storage and deleted when you remove a document.",
     ],
   },
   {
@@ -39,9 +39,9 @@ const TRUST_PILLARS = [
     summary:
       "AI Chat messages stream over Server-Sent Events (SSE) through the Express backend to Groq, then persist in PostgreSQL conversations and conversation_messages tables tagged with your owner ID.",
     details: [
-      "Your browser caches non-secret workspace items in localStorage for fast navigation between views.",
-      "Bearer session tokens are never written to localStorage or sessionStorage.",
-      "Other workspace users cannot list, query, or delete your conversations.",
+      "Your browser caches non-secret workspace views in localStorage for fast switching between modules.",
+      "Authentication tokens are never written to localStorage or sessionStorage.",
+      "Other workspace users cannot list, query, or delete your conversations, summaries, analyses, or documents.",
     ],
   },
   {
@@ -50,9 +50,9 @@ const TRUST_PILLARS = [
     summary:
       "Registered workspace accounts hash passwords on the server with crypto.scryptSync and unique per-user salts, verified using constant-time crypto.timingSafeEqual comparisons.",
     details: [
-      "Authenticated sessions receive an HMAC-SHA256 signed Authorization: Bearer token stored strictly in React memory.",
-      "Guest workspaces receive an isolated server-signed session token so every session's data stays separated.",
-      "Every protected /api/* route enforces server-side token validation before reading or mutating records.",
+      "Authenticated and guest sessions receive an HMAC-SHA256 signed HttpOnly session cookie (for seamless page-refresh persistence) paired with an in-memory Bearer token.",
+      "Cookie-authenticated state-changing requests enforce same-origin and X-Requested-With CSRF checks.",
+      "Every protected /api/* route enforces server-side session verification before reading or mutating records.",
     ],
   },
   {
@@ -174,7 +174,7 @@ export const PrivacySecurityPage: React.FC<PrivacySecurityPageProps> = ({
               </span>
               <span className="font-title text-title-md text-primary flex items-center gap-1.5">
                 <Lock className="w-4 h-4 text-brand-indigo shrink-0" />
-                <span>HMAC Bearer + scrypt</span>
+                <span>HttpOnly + HMAC + scrypt</span>
               </span>
             </div>
             <div className="flex flex-col gap-1">

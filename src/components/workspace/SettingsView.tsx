@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -46,6 +46,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   );
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setName(user.name);
+    setEmail(user.email);
+    setDefaultModule(user.defaultModule);
+    setDefaultThinking(user.defaultThinking);
+  }, [user.name, user.email, user.defaultModule, user.defaultThinking]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,9 +269,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Privacy, Security &amp; Trust Center
             </h3>
             <p className="font-body text-body-md text-slate-300">
-              Inspect verified details on document processing, scrypt
-              authentication, Bearer sessions, database isolation, and credential
-              handling.
+              Inspect verified details on PDF &amp; text processing, scrypt
+              authentication, HttpOnly &amp; Bearer sessions, database
+              isolation, and credential handling.
             </p>
           </div>
         </div>

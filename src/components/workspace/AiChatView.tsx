@@ -5,12 +5,14 @@ import {
   ChevronDown,
   Copy,
   FileText,
+  Loader2,
   MessageSquare,
   Paperclip,
   Plus,
   RotateCcw,
   Send,
   SlidersHorizontal,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -32,13 +34,34 @@ interface AiChatViewProps {
   onNewConversation: () => Conversation;
   onDeleteConversation: (id: string) => void;
   onUpdateConversation: (conv: Conversation) => void;
+  onStreamComplete?: () => void;
 }
+
+interface FailedTurnState {
+  conversationId: string;
+  userMessageId: string;
+  apiPrompt: string;
+  displayPrompt: string;
+}
+
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 
 const STARTER_PROMPTS = [
   "Compare RAG chunking strategies for legal vs. technical PDFs.",
   "Draft a crisp 5-bullet launch checklist for a B2B SaaS feature.",
   "Explain SSE vs. WebSockets for streaming AI token responses.",
 ];
+
+function deduplicateMessages(msgs: ChatMessage[]): ChatMessage[] {
+  const seen = new Set<string>();
+  const unique: ChatMessage[] = [];
+  for (const m of msgs) {
+    if (seen.has(m.id)) continue;
+    seen.add(m.id);
+    unique.push(m);
+  }
+  return unique;
+}
 
 export const AiChatView: React.FC<AiChatViewProps> = ({
   conversations,
@@ -51,6 +74,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
   onNewConversation,
   onDeleteConversation,
   onUpdateConversation,
+  onStreamComplete,
 }) => {
   const activeConv =
     conversations.find((c) => c.id === activeConversationId) || conversations[0];
@@ -68,34 +92,50 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     sizeLabel: string;
     content: string;
   } | null>(null);
+  const [extractingAttachment, setExtractingAttachment] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [failedTurn, setFailedTurn] = useState<FailedTurnState | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Synchronous submission lock to guarantee zero duplicate messages on double-click/Enter
+  const sendingRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setThinkingLevel(defaultThinking);
+  }, [defaultThinking]);
 
   useEffect(() => {
     setSystemInstruction(activeConv?.systemInstruction || "");
     setErrorMsg(null);
-    setLastFailedPrompt(null);
+    setFailedTurn(null);
   }, [activeConv?.id]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeConv?.messages.length, streaming]);
 
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 2 * 1024 * 1024) {
-      setErrorMsg("Attachment exceeds the 2 MB limit.");
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setErrorMsg("Attachment exceeds the 4 MB limit.");
       e.target.value = "";
       return;
     }
 
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    const isPdf = ext === "pdf" || file.type === "application/pdf";
     const allowedTextExts = new Set([
       "txt",
       "md",
@@ -112,11 +152,51 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       file.type === "application/json" ||
       file.type === "application/xml";
 
-    if (!isTextMime && !allowedTextExts.has(ext)) {
+    if (!isPdf && !isTextMime && !allowedTextExts.has(ext)) {
       setErrorMsg(
-        `Unsupported attachment (.${ext || "binary"}). Attach UTF-8 text files (.txt, .md, .csv, .json).`
+        `Unsupported attachment (.${ext || "binary"}). Attach .pdf, .txt, .md, .csv, or .json files.`
       );
       e.target.value = "";
+      return;
+    }
+
+    setErrorMsg(null);
+
+    if (isPdf) {
+      setExtractingAttachment(true);
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await authFetch("/api/documents/extract", {
+          method: "POST",
+          body: formData,
+        });
+        if (!res.ok) {
+          const parsedErr = await parseApiErrorResponse(
+            res,
+            "Failed to extract text from PDF."
+          );
+          throw new Error(parsedErr.message);
+        }
+        const data = (await res.json()) as {
+          name: string;
+          sizeLabel: string;
+          text: string;
+          pageCount?: number | null;
+        };
+        setAttachedDoc({
+          name: `${data.name}${data.pageCount ? ` (${data.pageCount}p)` : ""}`,
+          sizeLabel: data.sizeLabel,
+          content: data.text.slice(0, 24_000),
+        });
+      } catch (err) {
+        setErrorMsg(
+          formatUserFacingError(err, "Failed to extract text from PDF.")
+        );
+      } finally {
+        setExtractingAttachment(false);
+        e.target.value = "";
+      }
       return;
     }
 
@@ -131,45 +211,33 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     setAttachedDoc({
       name: file.name,
       sizeLabel: kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`,
-      content: content.slice(0, 24000),
+      content: content.slice(0, 24_000),
     });
-    setErrorMsg(null);
     e.target.value = "";
   };
 
-  const sendMessage = async (textToSend: string) => {
-    const trimmed = textToSend.trim();
-    if ((!trimmed && !attachedDoc) || streaming) return;
+  const stopStreaming = () => {
+    abortControllerRef.current?.abort();
+  };
 
-    const targetConv = activeConv || onNewConversation();
-
-    setErrorMsg(null);
-    setLastFailedPrompt(null);
-    setInput("");
-    const currentAttachment = attachedDoc;
-    setAttachedDoc(null);
-
-    const displayPrompt = currentAttachment
-      ? `${trimmed || "Analyze the attached file."}\n\n[Attached: ${currentAttachment.name} (${currentAttachment.sizeLabel})]`
-      : trimmed;
-
-    const apiPrompt = currentAttachment
-      ? `${trimmed || "Analyze the attached file."}\n\n---\nAttached File (${currentAttachment.name}):\n${currentAttachment.content}`
-      : trimmed;
+  const executeStream = async (params: {
+    targetConv: Conversation;
+    baseMessages: ChatMessage[];
+    userMessage: ChatMessage;
+    apiPrompt: string;
+    nextTitle: string;
+  }) => {
+    const { targetConv, baseMessages, userMessage, apiPrompt, nextTitle } =
+      params;
 
     const nowLabel = new Date().toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
     });
 
-    const userMessage: ChatMessage = {
-      id: `msg-${Date.now()}-u`,
-      role: "user",
-      text: displayPrompt,
-      timestamp: nowLabel,
-    };
-
-    const assistantMessageId = `msg-${Date.now()}-m`;
+    const assistantMessageId = `msg-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 6)}-m`;
     const placeholderAssistant: ChatMessage = {
       id: assistantMessageId,
       role: "model",
@@ -177,40 +245,47 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       timestamp: nowLabel,
     };
 
-    const titleSeed = trimmed || currentAttachment?.name || "New Conversation";
-    const nextTitle =
-      targetConv.messages.length === 0
-        ? titleSeed.slice(0, 52) + (titleSeed.length > 52 ? "..." : "")
-        : targetConv.title;
+    const messagesWithTurn = deduplicateMessages([
+      ...baseMessages,
+      userMessage,
+      placeholderAssistant,
+    ]);
 
     const updatedWithUser: Conversation = {
       ...targetConv,
       title: nextTitle,
       updatedAt: `Today, ${nowLabel}`,
       systemInstruction,
-      messages: [...targetConv.messages, userMessage, placeholderAssistant],
+      messages: messagesWithTurn,
     };
 
     onUpdateConversation(updatedWithUser);
     setStreaming(true);
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let accumulated = "";
     try {
       const historyPayload = [
-        ...targetConv.messages.map((m) => ({
+        ...baseMessages.map((m) => ({
           id: m.id,
           role: m.role,
           text: m.text,
+          displayText: m.text,
         })),
         {
           id: userMessage.id,
           role: userMessage.role,
           text: apiPrompt,
+          displayText: userMessage.text,
         },
       ];
 
       const response = await authFetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           conversationId: targetConv.id,
           title: nextTitle,
@@ -232,7 +307,6 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let accumulated = "";
 
       while (true) {
         const { value, done } = await reader.read();
@@ -242,26 +316,29 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
         buffer = events.pop() || "";
 
         for (const evt of events) {
-          const line = evt.trim();
-          if (!line.startsWith("data:")) continue;
-          const payloadStr = line.slice(5).trim();
-          if (!payloadStr) continue;
-          const parsed = JSON.parse(payloadStr) as {
-            text?: string;
-            done?: boolean;
-            error?: string;
-          };
-          if (parsed.error) {
-            throw new Error(parsed.error);
-          }
-          if (parsed.text) {
-            accumulated += parsed.text;
-            onUpdateConversation({
-              ...updatedWithUser,
-              messages: updatedWithUser.messages.map((m) =>
-                m.id === assistantMessageId ? { ...m, text: accumulated } : m
-              ),
-            });
+          const lines = evt.split("\n");
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) continue;
+            const payloadStr = line.slice(5).trim();
+            if (!payloadStr) continue;
+            const parsed = JSON.parse(payloadStr) as {
+              text?: string;
+              done?: boolean;
+              error?: string;
+            };
+            if (parsed.error) {
+              throw new Error(parsed.error);
+            }
+            if (parsed.text) {
+              accumulated += parsed.text;
+              onUpdateConversation({
+                ...updatedWithUser,
+                messages: updatedWithUser.messages.map((m) =>
+                  m.id === assistantMessageId ? { ...m, text: accumulated } : m
+                ),
+              });
+            }
           }
         }
       }
@@ -273,23 +350,133 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             (m) => m.id !== assistantMessageId
           ),
         });
+      } else {
+        setFailedTurn(null);
+        onStreamComplete?.();
       }
     } catch (err) {
-      setErrorMsg(formatUserFacingError(err, "Failed to stream response."));
-      setLastFailedPrompt(trimmed);
-      onUpdateConversation({
-        ...updatedWithUser,
-        messages: updatedWithUser.messages.filter(
-          (m) => m.id !== assistantMessageId || m.text.length > 0
-        ),
-      });
+      const isAborted =
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === "AbortError");
+
+      if (isAborted) {
+        onUpdateConversation({
+          ...updatedWithUser,
+          messages: updatedWithUser.messages.filter(
+            (m) => m.id !== assistantMessageId || accumulated.length > 0
+          ),
+        });
+      } else {
+        setErrorMsg(formatUserFacingError(err, "Failed to stream response."));
+        setFailedTurn({
+          conversationId: targetConv.id,
+          userMessageId: userMessage.id,
+          apiPrompt,
+          displayPrompt: userMessage.text,
+        });
+        onUpdateConversation({
+          ...updatedWithUser,
+          messages: updatedWithUser.messages.filter(
+            (m) => m.id !== assistantMessageId || accumulated.length > 0
+          ),
+        });
+      }
     } finally {
+      abortControllerRef.current = null;
+      sendingRef.current = false;
       setStreaming(false);
     }
   };
 
+  const sendMessage = async (textToSend: string) => {
+    const trimmed = textToSend.trim();
+    if ((!trimmed && !attachedDoc) || sendingRef.current || streaming) return;
+
+    sendingRef.current = true;
+    const targetConv = activeConv || onNewConversation();
+
+    setErrorMsg(null);
+    setFailedTurn(null);
+    setInput("");
+    const currentAttachment = attachedDoc;
+    setAttachedDoc(null);
+
+    const displayPrompt = currentAttachment
+      ? `${trimmed || "Analyze the attached file."}\n\n[Attached: ${
+          currentAttachment.name
+        } (${currentAttachment.sizeLabel})]`
+      : trimmed;
+
+    const apiPrompt = currentAttachment
+      ? `${trimmed || "Analyze the attached file."}\n\n---\nAttached File (${
+          currentAttachment.name
+        }):\n${currentAttachment.content}`
+      : trimmed;
+
+    const nowLabel = new Date().toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
+    const userMessage: ChatMessage = {
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-u`,
+      role: "user",
+      text: displayPrompt,
+      timestamp: nowLabel,
+    };
+
+    const titleSeed = trimmed || currentAttachment?.name || "New Conversation";
+    const nextTitle =
+      targetConv.messages.length === 0
+        ? titleSeed.slice(0, 52) + (titleSeed.length > 52 ? "..." : "")
+        : targetConv.title;
+
+    await executeStream({
+      targetConv,
+      baseMessages: targetConv.messages,
+      userMessage,
+      apiPrompt,
+      nextTitle,
+    });
+  };
+
+  // Retries the existing failed user message in-place without duplicating it!
+  const retryFailedTurn = async () => {
+    if (!failedTurn || sendingRef.current || streaming) return;
+    const targetConv =
+      conversations.find((c) => c.id === failedTurn.conversationId) || activeConv;
+    if (!targetConv) return;
+
+    sendingRef.current = true;
+    setErrorMsg(null);
+
+    const existingUserMsg = targetConv.messages.find(
+      (m) => m.id === failedTurn.userMessageId
+    );
+    const baseMessages = targetConv.messages.filter(
+      (m) => m.id !== failedTurn.userMessageId
+    );
+    const userMessage: ChatMessage = existingUserMsg || {
+      id: failedTurn.userMessageId,
+      role: "user",
+      text: failedTurn.displayPrompt,
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    };
+
+    await executeStream({
+      targetConv,
+      baseMessages,
+      userMessage,
+      apiPrompt: failedTurn.apiPrompt,
+      nextTitle: targetConv.title,
+    });
+  };
+
   useEffect(() => {
-    if (pendingPrompt && !streaming) {
+    if (pendingPrompt && !sendingRef.current && !streaming) {
       const prompt = pendingPrompt;
       onConsumePendingPrompt();
       void sendMessage(prompt);
@@ -302,8 +489,8 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
     setTimeout(() => setCopiedId(null), 1600);
   };
 
-  const lastMessageId =
-    activeConv?.messages[activeConv.messages.length - 1]?.id;
+  const renderedMessages = activeConv ? deduplicateMessages(activeConv.messages) : [];
+  const lastMessageId = renderedMessages[renderedMessages.length - 1]?.id;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
@@ -330,11 +517,12 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
           </button>
           <button
             type="button"
+            disabled={streaming}
             onClick={() => {
               onNewConversation();
               setMobileThreadsOpen(false);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 transition-all duration-150 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>New</span>
@@ -367,11 +555,12 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                 >
                   <button
                     type="button"
+                    disabled={streaming}
                     onClick={() => {
                       onSelectConversation(conv.id);
                       setMobileThreadsOpen(false);
                     }}
-                    className="flex-1 min-w-0 text-left flex flex-col gap-0.5"
+                    className="flex-1 min-w-0 text-left flex flex-col gap-0.5 disabled:opacity-70"
                   >
                     <span className="font-title text-title-md truncate">
                       {conv.title}
@@ -383,8 +572,9 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
                   <button
                     type="button"
                     aria-label={`Delete ${conv.title}`}
+                    disabled={streaming && isSelected}
                     onClick={() => onDeleteConversation(conv.id)}
-                    className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg text-on-surface-muted hover:text-error transition-opacity"
+                    className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg text-on-surface-muted hover:text-error disabled:opacity-30 transition-opacity"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -422,8 +612,9 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             <select
               id="chat-thinking-select"
               value={thinkingLevel}
+              disabled={streaming}
               onChange={(e) => setThinkingLevel(e.target.value as ThinkingDepth)}
-              className="rounded-xl bg-surface border border-outline px-2.5 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none"
+              className="rounded-xl bg-surface border border-outline px-2.5 py-1.5 font-label text-label-md text-on-surface focus:border-brand-indigo focus:outline-none disabled:opacity-60"
             >
               <option value="LOW">Fast Reasoning</option>
               <option value="MEDIUM">Balanced Reasoning</option>
@@ -472,18 +663,19 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
 
         {/* Messages Stream */}
         <div className="flex-1 overflow-y-auto p-gutter-md sm:p-gutter-lg flex flex-col gap-gutter-md">
-          {!activeConv || activeConv.messages.length === 0 ? (
+          {renderedMessages.length === 0 ? (
             <EmptyState
               title="Your next great conversation starts here."
-              description="Ask technical questions, attach UTF-8 text files for inline context, or choose a starter prompt below."
+              description="Ask technical questions, attach PDF or text files (.pdf, .txt, .md, .csv, .json) for inline context, or choose a starter prompt below."
             >
               <div className="flex flex-wrap justify-center gap-2 max-w-xl mt-1">
                 {STARTER_PROMPTS.map((starter) => (
                   <button
                     key={starter}
                     type="button"
+                    disabled={streaming}
                     onClick={() => void sendMessage(starter)}
-                    className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150"
+                    className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150 disabled:opacity-50"
                   >
                     {starter}
                   </button>
@@ -491,7 +683,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               </div>
             </EmptyState>
           ) : (
-            activeConv.messages.map((msg) => {
+            renderedMessages.map((msg) => {
               const isActiveStreamingMsg =
                 streaming && msg.role === "model" && msg.id === lastMessageId;
 
@@ -564,7 +756,7 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Error Display with Retry */}
+        {/* Error Display with Duplicate-Free Retry */}
         {errorMsg && (
           <div
             role="alert"
@@ -572,11 +764,12 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
           >
             <span className="flex-1 min-w-[200px]">{errorMsg}</span>
             <div className="flex items-center gap-2">
-              {lastFailedPrompt && (
+              {failedTurn && (
                 <button
                   type="button"
-                  onClick={() => void sendMessage(lastFailedPrompt)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary font-label text-label-sm hover:bg-surface"
+                  disabled={streaming}
+                  onClick={() => void retryFailedTurn()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-card text-primary font-label text-label-sm hover:bg-surface disabled:opacity-50"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Retry</span>
@@ -602,6 +795,13 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
           }}
           className="p-gutter-md border-t border-outline bg-surface/50 flex flex-col gap-2"
         >
+          {extractingAttachment && (
+            <div className="inline-flex items-center gap-2 self-start px-3 py-1.5 rounded-xl bg-surface border border-outline text-on-surface-muted font-label text-label-md">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-indigo" />
+              <span>Extracting text from PDF...</span>
+            </div>
+          )}
+
           {attachedDoc && (
             <div className="inline-flex items-center gap-2 self-start px-3 py-1.5 rounded-xl bg-primary-container border border-brand-indigo/20 text-primary font-label text-label-md max-w-full">
               <FileText className="w-3.5 h-3.5 text-brand-indigo shrink-0" />
@@ -626,14 +826,14 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".txt,.md,.csv,.json"
+              accept=".pdf,.txt,.md,.csv,.json,application/pdf"
               onChange={handleAttachFile}
               className="hidden"
             />
             <button
               type="button"
-              disabled={streaming}
-              title="Attach text context (.txt, .md, .csv, .json)"
+              disabled={streaming || extractingAttachment}
+              title="Attach context file (.pdf, .txt, .md, .csv, .json)"
               aria-label="Attach context file"
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-outline bg-surface-card text-on-surface-muted hover:bg-surface-hover hover:text-on-surface disabled:opacity-50 transition-colors shrink-0"
@@ -656,16 +856,27 @@ export const AiChatView: React.FC<AiChatViewProps> = ({
               className="flex-1 min-w-0 resize-none rounded-xl bg-surface-card border border-outline px-3 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
             />
 
-            <button
-              type="submit"
-              disabled={streaming || (!input.trim() && !attachedDoc)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
-            >
-              <span className="hidden sm:inline">
-                {streaming ? "Streaming..." : "Send"}
-              </span>
-              <Send className="w-4 h-4" />
-            </button>
+            {streaming ? (
+              <button
+                type="button"
+                onClick={stopStreaming}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-gutter-md py-2.5 rounded-xl bg-[#0B1020] text-white font-label text-label-lg hover:bg-navy transition-all duration-150 whitespace-nowrap shrink-0"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span className="hidden sm:inline">Stop</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={
+                  extractingAttachment || (!input.trim() && !attachedDoc)
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap shrink-0"
+              >
+                <span className="hidden sm:inline">Send</span>
+                <Send className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </form>
       </section>

@@ -7,9 +7,13 @@ import {
   FilePlus2,
   FileSearch,
   FileText,
+  HelpCircle,
+  Loader2,
   Quote,
+  RefreshCw,
   RotateCcw,
   Send,
+  Square,
   Trash2,
   Upload,
   X,
@@ -28,6 +32,7 @@ interface DocumentIntelligenceViewProps {
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   onConsumePendingQuery: () => void;
   onAddDocument: (doc: WorkspaceDocument) => void;
+  onUpdateDocument?: (doc: WorkspaceDocument) => void;
   onIndexingError?: (docName: string, message: string) => void;
   onRemoveDocument: (id: string) => void;
 }
@@ -40,26 +45,55 @@ interface DocumentAnswer {
     documentName: string;
     excerpt: string;
     relevanceNote: string;
+    pageNumber?: number | null;
   }>;
   followUpQuestions?: string[];
 }
 
 type IngestStage =
   | "idle"
-  | "validating"
+  | "uploading"
+  | "extracting"
   | "chunking"
   | "embedding"
   | "saving";
 
 const STAGE_LABEL: Record<IngestStage, string> = {
   idle: "",
-  validating: "1/4 Validating document...",
-  chunking: "2/4 Splitting into semantic chunks...",
-  embedding: "3/4 Generating Cloudflare BGE-M3 embeddings...",
-  saving: "4/4 Persisting vectors & metadata...",
+  uploading: "1/5 Uploading & validating file...",
+  extracting: "2/5 Extracting text & page structure...",
+  chunking: "3/5 Splitting into semantic chunks...",
+  embedding: "4/5 Generating Cloudflare BGE-M3 embeddings...",
+  saving: "5/5 Storing vectors in Neon pgvector...",
 };
 
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+
+const ALLOWED_EXTENSIONS = new Set([
+  "pdf",
+  "txt",
+  "md",
+  "csv",
+  "json",
+  "log",
+  "yaml",
+  "yml",
+  "xml",
+  "html",
+]);
+
+function formatFileSizeLabel(bytes: number): string {
+  const kb = Math.max(1, Math.round(bytes / 1024));
+  return kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb} KB`;
+}
+
+function getFileTypeBadge(doc: WorkspaceDocument): string {
+  if (doc.fileType) return doc.fileType.toUpperCase();
+  if (doc.mimeType?.toLowerCase().includes("pdf")) return "PDF";
+  const ext = doc.name.split(".").pop()?.toLowerCase();
+  if (ext && ALLOWED_EXTENSIONS.has(ext)) return ext.toUpperCase();
+  return "TXT";
+}
 
 export const DocumentIntelligenceView: React.FC<
   DocumentIntelligenceViewProps
@@ -71,6 +105,7 @@ export const DocumentIntelligenceView: React.FC<
   authFetch,
   onConsumePendingQuery,
   onAddDocument,
+  onUpdateDocument,
   onIndexingError,
   onRemoveDocument,
 }) => {
@@ -84,6 +119,13 @@ export const DocumentIntelligenceView: React.FC<
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [ingestStage, setIngestStage] = useState<IngestStage>("idle");
+  const [uploadingFileMeta, setUploadingFileMeta] = useState<{
+    name: string;
+    sizeLabel: string;
+    typeBadge: string;
+  } | null>(null);
+  const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [ingestNotice, setIngestNotice] = useState<string | null>(null);
@@ -94,7 +136,10 @@ export const DocumentIntelligenceView: React.FC<
   const [copiedCitationIdx, setCopiedCitationIdx] = useState<number | null>(
     null
   );
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const askingRef = useRef(false);
+  const askAbortRef = useRef<AbortController | null>(null);
 
   const ingesting = ingestStage !== "idle";
   const cloudIngestReady = Boolean(
@@ -110,8 +155,18 @@ export const DocumentIntelligenceView: React.FC<
       setSelectedIds([initialSelectedDocId]);
     } else if (selectedIds.length === 0 && documents.length > 0) {
       setSelectedIds([documents[0].id]);
+    } else {
+      setSelectedIds((prev) =>
+        prev.filter((id) => documents.some((d) => d.id === id))
+      );
     }
   }, [initialSelectedDocId, documents]);
+
+  useEffect(() => {
+    return () => {
+      askAbortRef.current?.abort();
+    };
+  }, []);
 
   const toggleDoc = (id: string) => {
     setSelectedIds((prev) =>
@@ -119,22 +174,34 @@ export const DocumentIntelligenceView: React.FC<
     );
   };
 
+  const handleCancelAsk = () => {
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    askingRef.current = false;
+    setLoading(false);
+  };
+
   const handleAsk = async (q: string) => {
     const trimmed = q.trim();
-    if (!trimmed) return;
+    if (!trimmed || askingRef.current) return;
     const chosenDocs = documents.filter((d) => selectedIds.includes(d.id));
     if (chosenDocs.length === 0) {
       setErrorMsg("Select at least one indexed document to query.");
       return;
     }
 
+    askingRef.current = true;
     setLoading(true);
     setErrorMsg(null);
+
+    const controller = new AbortController();
+    askAbortRef.current = controller;
 
     try {
       const res = await authFetch("/api/document/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           question: trimmed,
           documents: chosenDocs.map((d) => ({
@@ -155,14 +222,21 @@ export const DocumentIntelligenceView: React.FC<
       const data = (await res.json()) as DocumentAnswer;
       setResult(data);
     } catch (err) {
+      if ((err as Error)?.name === "AbortError") {
+        return;
+      }
       setErrorMsg(formatUserFacingError(err, "Unable to analyze documents."));
     } finally {
+      if (askAbortRef.current === controller) {
+        askAbortRef.current = null;
+      }
+      askingRef.current = false;
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (pendingQuery && documents.length > 0 && !loading) {
+    if (pendingQuery && documents.length > 0 && !askingRef.current) {
       const q = pendingQuery;
       setQuestion(q);
       onConsumePendingQuery();
@@ -170,7 +244,165 @@ export const DocumentIntelligenceView: React.FC<
     }
   }, [pendingQuery, documents.length]);
 
-  const ingestDocument = async (params: {
+  const ingestUploadedFile = async (file: File) => {
+    const sizeLabel = formatFileSizeLabel(file.size);
+    const ext = file.name.split(".").pop()?.toLowerCase() || "txt";
+    const typeBadge =
+      file.type.toLowerCase().includes("pdf") || ext === "pdf"
+        ? "PDF"
+        : ext.toUpperCase();
+
+    setIngestNotice(null);
+    setErrorMsg(null);
+    setUploadingFileMeta({ name: file.name, sizeLabel, typeBadge });
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    setIngestStage("uploading");
+    const t1 = window.setTimeout(
+      () => setIngestStage((s) => (s === "uploading" ? "extracting" : s)),
+      220
+    );
+    const t2 = window.setTimeout(
+      () =>
+        setIngestStage((s) =>
+          s === "extracting" && cloudIngestReady ? "chunking" : s
+        ),
+      700
+    );
+    const t3 = window.setTimeout(
+      () =>
+        setIngestStage((s) =>
+          s === "chunking" && cloudIngestReady ? "embedding" : s
+        ),
+      1300
+    );
+
+    try {
+      if (cloudIngestReady) {
+        const res = await authFetch("/api/documents/ingest", {
+          method: "POST",
+          body: formData,
+        });
+        setIngestStage("saving");
+        if (!res.ok) {
+          const parsedErr = await parseApiErrorResponse(
+            res,
+            "Document ingestion failed."
+          );
+          throw new Error(parsedErr.message);
+        }
+        const data = (await res.json()) as {
+          id: string;
+          name: string;
+          sizeLabel: string;
+          mimeType: string;
+          fileType?: string;
+          pageCount?: number | null;
+          chunkCount: number;
+          blobPathname?: string | null;
+          previewExcerpt?: string;
+          embeddingModel: string;
+          dimensions: number;
+        };
+
+        const newDoc: WorkspaceDocument = {
+          id: data.id,
+          name: data.name || file.name,
+          sizeLabel: data.sizeLabel || sizeLabel,
+          chunkCount: data.chunkCount,
+          status: "Indexed",
+          uploadedAt: `Today, ${new Date().toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          })}`,
+          mimeType: data.mimeType || file.type || "application/octet-stream",
+          fileType: data.fileType || typeBadge.toLowerCase(),
+          pageCount: data.pageCount ?? null,
+          blobPathname: data.blobPathname || undefined,
+          storedInPgVector: true,
+          previewExcerpt:
+            data.previewExcerpt ||
+            `${data.name || file.name} (${data.chunkCount} chunks indexed)`,
+        };
+
+        onAddDocument(newDoc);
+        setSelectedIds([newDoc.id]);
+        const pageDetail =
+          typeof data.pageCount === "number" && data.pageCount > 0
+            ? `${data.pageCount} ${data.pageCount === 1 ? "page" : "pages"} · `
+            : "";
+        setIngestNotice(
+          `Indexed ${newDoc.name} (${pageDetail}${data.chunkCount} chunks · ${data.embeddingModel}, ${data.dimensions}d).`
+        );
+      } else {
+        // Extract on server so PDFs & text files share identical validation and multi-page parsing
+        const res = await authFetch("/api/documents/extract", {
+          method: "POST",
+          body: formData,
+        });
+        if (!res.ok) {
+          const parsedErr = await parseApiErrorResponse(
+            res,
+            "Failed to extract document text."
+          );
+          throw new Error(parsedErr.message);
+        }
+        const extracted = (await res.json()) as {
+          name: string;
+          sizeLabel: string;
+          mimeType: string;
+          fileType: string;
+          pageCount: number | null;
+          wordCount: number;
+          previewExcerpt: string;
+          contentText: string;
+        };
+
+        const newDoc: WorkspaceDocument = {
+          id: `doc-${Date.now()}`,
+          name: extracted.name || file.name,
+          sizeLabel: extracted.sizeLabel || sizeLabel,
+          chunkCount: Math.max(1, Math.ceil((extracted.wordCount || 1) / 180)),
+          status: "Indexed",
+          uploadedAt: `Today, ${new Date().toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          })}`,
+          mimeType: extracted.mimeType || file.type || "text/plain",
+          fileType: extracted.fileType || typeBadge.toLowerCase(),
+          pageCount: extracted.pageCount ?? null,
+          contentText: extracted.contentText,
+          storedInPgVector: false,
+          previewExcerpt: extracted.previewExcerpt,
+        };
+        onAddDocument(newDoc);
+        setSelectedIds([newDoc.id]);
+        const pageDetail =
+          typeof extracted.pageCount === "number" && extracted.pageCount > 0
+            ? `Extracted ${extracted.pageCount} ${
+                extracted.pageCount === 1 ? "page" : "pages"
+              } into session context. `
+            : "Loaded into session context. ";
+        setIngestNotice(
+          `${pageDetail}Configure CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, CLOUDFLARE_EMBEDDING_MODEL, and DATABASE_URL on the server for persistent pgvector indexing.`
+        );
+      }
+    } catch (err) {
+      const msg = formatUserFacingError(err, "Failed to process document.");
+      setErrorMsg(msg);
+      onIndexingError?.(file.name, msg);
+    } finally {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+      setIngestStage("idle");
+      setUploadingFileMeta(null);
+    }
+  };
+
+  const ingestPastedDocument = async (params: {
     name: string;
     sizeLabel: string;
     mimeType: string;
@@ -178,14 +410,19 @@ export const DocumentIntelligenceView: React.FC<
   }) => {
     setIngestNotice(null);
     setErrorMsg(null);
+    setUploadingFileMeta({
+      name: params.name,
+      sizeLabel: params.sizeLabel,
+      typeBadge: "TXT",
+    });
 
     if (cloudIngestReady) {
-      setIngestStage("validating");
-      const stageTimer1 = window.setTimeout(
-        () => setIngestStage((s) => (s === "validating" ? "chunking" : s)),
+      setIngestStage("uploading");
+      const t1 = window.setTimeout(
+        () => setIngestStage((s) => (s === "uploading" ? "chunking" : s)),
         250
       );
-      const stageTimer2 = window.setTimeout(
+      const t2 = window.setTimeout(
         () => setIngestStage((s) => (s === "chunking" ? "embedding" : s)),
         650
       );
@@ -207,7 +444,9 @@ export const DocumentIntelligenceView: React.FC<
         const data = (await res.json()) as {
           id: string;
           chunkCount: number;
-          blobPathname?: string;
+          fileType?: string;
+          blobPathname?: string | null;
+          previewExcerpt?: string;
           embeddingModel: string;
           dimensions: number;
         };
@@ -222,10 +461,13 @@ export const DocumentIntelligenceView: React.FC<
             minute: "2-digit",
           })}`,
           mimeType: params.mimeType,
-          blobPathname: data.blobPathname,
+          fileType: data.fileType || "txt",
+          pageCount: null,
+          blobPathname: data.blobPathname || undefined,
           storedInPgVector: true,
           previewExcerpt:
-            params.contentText.slice(0, 140).replace(/\s+/g, " ") + "...",
+            data.previewExcerpt ||
+            params.contentText.slice(0, 180).replace(/\s+/g, " "),
         };
         onAddDocument(newDoc);
         setSelectedIds([newDoc.id]);
@@ -237,9 +479,10 @@ export const DocumentIntelligenceView: React.FC<
         setErrorMsg(msg);
         onIndexingError?.(params.name, msg);
       } finally {
-        window.clearTimeout(stageTimer1);
-        window.clearTimeout(stageTimer2);
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
         setIngestStage("idle");
+        setUploadingFileMeta(null);
       }
       return;
     }
@@ -256,69 +499,50 @@ export const DocumentIntelligenceView: React.FC<
         minute: "2-digit",
       })}`,
       mimeType: params.mimeType,
+      fileType: "txt",
+      pageCount: null,
       contentText: params.contentText,
       storedInPgVector: false,
       previewExcerpt:
-        params.contentText.slice(0, 140).replace(/\s+/g, " ") + "...",
+        params.contentText.slice(0, 180).replace(/\s+/g, " ") + "...",
     };
     onAddDocument(newDoc);
     setSelectedIds([newDoc.id]);
+    setUploadingFileMeta(null);
     setIngestNotice(
-      "Loaded into session context. Set CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, CLOUDFLARE_EMBEDDING_MODEL, and DATABASE_URL on the server for pgvector indexing."
+      "Loaded into session context. Configure CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, CLOUDFLARE_EMBEDDING_MODEL, and DATABASE_URL on the server for persistent pgvector indexing."
     );
   };
 
   const processSelectedFile = async (file: File) => {
+    if (ingesting) return;
+    if (file.size === 0) {
+      setErrorMsg("The selected file is empty.");
+      return;
+    }
     if (file.size > MAX_FILE_BYTES) {
       setErrorMsg(
-        "File exceeds the 2 MB upload limit. Upload a smaller text file or split large documents."
+        "File exceeds the 4 MB upload limit. Upload a smaller PDF or text document."
       );
       return;
     }
 
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
-    const allowedTextExts = new Set([
-      "txt",
-      "md",
-      "csv",
-      "json",
-      "log",
-      "yaml",
-      "yml",
-      "xml",
-      "html",
-      "ts",
-      "tsx",
-      "js",
-    ]);
+    const isPdf =
+      ext === "pdf" || file.type.toLowerCase() === "application/pdf";
     const isTextMime =
       file.type.startsWith("text/") ||
       file.type === "application/json" ||
       file.type === "application/xml";
 
-    if (!isTextMime && !allowedTextExts.has(ext)) {
+    if (!isPdf && !isTextMime && !ALLOWED_EXTENSIONS.has(ext)) {
       setErrorMsg(
-        `Unsupported file format (.${ext || "binary"}). Upload UTF-8 text files (.txt, .md, .csv, .json) or use Paste.`
+        `Unsupported file format (.${ext || "binary"}). Upload .pdf, .txt, .md, .csv, or .json files, or use Paste.`
       );
       return;
     }
 
-    const sizeKB = Math.max(1, Math.round(file.size / 1024));
-    const sizeLabel =
-      sizeKB >= 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB} KB`;
-
-    const text = await file.text();
-    if (!text.trim()) {
-      setErrorMsg("The selected file is empty.");
-      return;
-    }
-
-    await ingestDocument({
-      name: file.name,
-      sizeLabel,
-      mimeType: file.type || "text/plain",
-      contentText: text,
-    });
+    await ingestUploadedFile(file);
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -340,15 +564,15 @@ export const DocumentIntelligenceView: React.FC<
 
   const handleAddPasted = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pasteTitle.trim() || !pasteContent.trim()) return;
+    if (ingesting || !pasteTitle.trim() || !pasteContent.trim()) return;
     const bytes = new Blob([pasteContent]).size;
     if (bytes > MAX_FILE_BYTES) {
-      setErrorMsg("Pasted content exceeds 2 MB.");
+      setErrorMsg("Pasted content exceeds 4 MB.");
       return;
     }
-    const sizeLabel = `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    const sizeLabel = formatFileSizeLabel(bytes);
 
-    await ingestDocument({
+    await ingestPastedDocument({
       name: pasteTitle.trim(),
       sizeLabel,
       mimeType: "text/plain",
@@ -359,10 +583,52 @@ export const DocumentIntelligenceView: React.FC<
     setPasteMode(false);
   };
 
-  const handleDeleteDoc = async (doc: WorkspaceDocument) => {
+  const handleReprocessDoc = async (doc: WorkspaceDocument) => {
+    if (!doc.storedInPgVector || reprocessingId) return;
     setErrorMsg(null);
-    if (doc.storedInPgVector) {
-      try {
+    setIngestNotice(null);
+    setReprocessingId(doc.id);
+    try {
+      const res = await authFetch(
+        `/api/documents/${encodeURIComponent(doc.id)}/reprocess`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        const parsedErr = await parseApiErrorResponse(
+          res,
+          "Failed to reprocess document."
+        );
+        throw new Error(parsedErr.message);
+      }
+      const data = (await res.json()) as {
+        id: string;
+        chunkCount: number;
+        pageCount?: number | null;
+        embeddingModel: string;
+        dimensions: number;
+      };
+      onUpdateDocument?.({
+        ...doc,
+        chunkCount: data.chunkCount,
+        pageCount: data.pageCount ?? doc.pageCount,
+        status: "Indexed",
+      });
+      setIngestNotice(
+        `Reprocessed ${doc.name} into ${data.chunkCount} fresh ${data.embeddingModel} (${data.dimensions}d) vector chunks.`
+      );
+    } catch (err) {
+      setErrorMsg(formatUserFacingError(err, "Failed to reprocess document."));
+    } finally {
+      setReprocessingId(null);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: WorkspaceDocument) => {
+    if (deletingId) return;
+    setErrorMsg(null);
+    setDeletingId(doc.id);
+    try {
+      if (doc.storedInPgVector) {
         const res = await authFetch(
           `/api/documents/${encodeURIComponent(doc.id)}`,
           { method: "DELETE" }
@@ -374,13 +640,34 @@ export const DocumentIntelligenceView: React.FC<
           );
           throw new Error(parsedErr.message);
         }
-      } catch (err) {
-        setErrorMsg(formatUserFacingError(err, "Failed to remove document."));
-        return;
       }
+      onRemoveDocument(doc.id);
+      setSelectedIds((prev) => prev.filter((id) => id !== doc.id));
+    } catch (err) {
+      setErrorMsg(formatUserFacingError(err, "Failed to remove document."));
+    } finally {
+      setDeletingId(null);
     }
-    onRemoveDocument(doc.id);
-    setSelectedIds((prev) => prev.filter((id) => id !== doc.id));
+  };
+
+  const confidenceStyle = (confidence: string) => {
+    const c = confidence.toLowerCase();
+    if (c.includes("not found")) {
+      return {
+        colorClass: "text-on-surface-muted",
+        Icon: HelpCircle,
+      };
+    }
+    if (c.includes("partial") || c.includes("medium")) {
+      return {
+        colorClass: "text-amber-600",
+        Icon: AlertCircle,
+      };
+    }
+    return {
+      colorClass: "text-success",
+      Icon: CheckCircle2,
+    };
   };
 
   return (
@@ -403,7 +690,7 @@ export const DocumentIntelligenceView: React.FC<
             <input
               ref={fileInputRef}
               type="file"
-              accept=".txt,.md,.csv,.json"
+              accept=".pdf,.txt,.md,.csv,.json,application/pdf"
               onChange={handleFileUpload}
               className="hidden"
             />
@@ -414,12 +701,13 @@ export const DocumentIntelligenceView: React.FC<
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-md hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
             >
               <Upload className="w-4 h-4" />
-              <span>{ingesting ? "Indexing..." : "Upload"}</span>
+              <span>{ingesting ? "Processing..." : "Upload"}</span>
             </button>
             <button
               type="button"
+              disabled={ingesting}
               onClick={() => setPasteMode((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover transition-colors duration-150 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover disabled:opacity-50 transition-colors duration-150 whitespace-nowrap"
             >
               <FilePlus2 className="w-4 h-4" />
               <span>Paste</span>
@@ -452,6 +740,19 @@ export const DocumentIntelligenceView: React.FC<
         >
           {ingesting ? (
             <div className="flex flex-col items-center gap-2 py-1">
+              {uploadingFileMeta && (
+                <div className="inline-flex items-center gap-2 font-label text-label-sm text-primary max-w-full">
+                  <span className="px-1.5 py-0.5 rounded bg-primary-container text-brand-indigo font-semibold">
+                    {uploadingFileMeta.typeBadge}
+                  </span>
+                  <span className="truncate max-w-[180px]">
+                    {uploadingFileMeta.name}
+                  </span>
+                  <span className="text-on-surface-muted tabular-nums">
+                    ({uploadingFileMeta.sizeLabel})
+                  </span>
+                </div>
+              )}
               <BrandedLoader compact label={STAGE_LABEL[ingestStage]} />
             </div>
           ) : (
@@ -460,12 +761,14 @@ export const DocumentIntelligenceView: React.FC<
                 <Upload className="w-4 h-4 text-brand-indigo shrink-0" />
                 <span className="font-body text-body-md text-on-surface-muted">
                   Drop{" "}
-                  <strong className="text-primary">.txt, .md, .csv, .json</strong>{" "}
+                  <strong className="text-primary">
+                    .pdf, .txt, .md, .csv, .json
+                  </strong>{" "}
                   here or click to browse
                 </span>
               </div>
               <span className="font-label text-label-sm text-on-surface-muted">
-                UTF-8 text files up to 2 MB
+                Multi-page PDF &amp; UTF-8 documents up to 4 MB
               </span>
             </div>
           )}
@@ -474,7 +777,7 @@ export const DocumentIntelligenceView: React.FC<
         {ingestNotice && (
           <div className="p-3 rounded-xl bg-primary-container/60 border border-brand-indigo/20 text-primary font-body text-body-md flex items-start justify-between gap-2">
             <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-brand-indigo shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-brand-indigo shrink-0 mt-0.5" />
               <span>{ingestNotice}</span>
             </div>
             <button
@@ -534,7 +837,7 @@ export const DocumentIntelligenceView: React.FC<
               compact
               icon={FileSearch}
               title="Upload your first document to discover its intelligence."
-              description="Upload a UTF-8 file (.txt, .md, .csv, .json) or paste notes to chunk, vector-index, and query with citations."
+              description="Upload a PDF or UTF-8 file (.pdf, .txt, .md, .csv, .json) or paste notes to extract pages, vector-index, and query with citations."
               primaryAction={{
                 label: "Upload File",
                 onClick: () => fileInputRef.current?.click(),
@@ -548,6 +851,9 @@ export const DocumentIntelligenceView: React.FC<
           ) : (
             documents.map((doc) => {
               const checked = selectedIds.includes(doc.id);
+              const badge = getFileTypeBadge(doc);
+              const isReprocessing = reprocessingId === doc.id;
+              const isDeleting = deletingId === doc.id;
               return (
                 <div
                   key={doc.id}
@@ -565,14 +871,36 @@ export const DocumentIntelligenceView: React.FC<
                         onChange={() => toggleDoc(doc.id)}
                         className="mt-1 rounded border-outline-strong text-brand-indigo focus:ring-brand-indigo"
                       />
-                      <div className="flex flex-col min-w-0">
-                        <span className="font-title text-title-md text-on-surface truncate">
-                          {doc.name}
-                        </span>
-                        <span className="inline-flex flex-wrap items-center gap-1.5 font-label text-label-md text-on-surface-muted tabular-nums">
-                          <span>
-                            {doc.sizeLabel} · {doc.chunkCount} chunks ·
+                      <div className="flex flex-col min-w-0 gap-0.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-label font-semibold shrink-0 ${
+                              badge === "PDF"
+                                ? "bg-brand-indigo/15 text-brand-indigo"
+                                : "bg-surface text-on-surface-muted border border-outline"
+                            }`}
+                          >
+                            {badge}
                           </span>
+                          <span className="font-title text-title-md text-on-surface truncate">
+                            {doc.name}
+                          </span>
+                        </div>
+                        <span className="inline-flex flex-wrap items-center gap-1.5 font-label text-label-sm text-on-surface-muted tabular-nums">
+                          <span>{doc.sizeLabel}</span>
+                          {typeof doc.pageCount === "number" &&
+                            doc.pageCount > 0 && (
+                              <>
+                                <span>·</span>
+                                <span>
+                                  {doc.pageCount}{" "}
+                                  {doc.pageCount === 1 ? "page" : "pages"}
+                                </span>
+                              </>
+                            )}
+                          <span>·</span>
+                          <span>{doc.chunkCount} chunks</span>
+                          <span>·</span>
                           <span className="inline-flex items-center gap-1 text-success font-medium">
                             <span
                               aria-hidden="true"
@@ -585,14 +913,37 @@ export const DocumentIntelligenceView: React.FC<
                         </span>
                       </div>
                     </label>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${doc.name}`}
-                      onClick={() => void handleDeleteDoc(doc)}
-                      className="p-1.5 rounded-lg text-on-surface-muted hover:text-error"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {doc.storedInPgVector && cloudIngestReady && (
+                        <button
+                          type="button"
+                          disabled={isReprocessing || isDeleting}
+                          title="Re-chunk and regenerate BGE-M3 embeddings"
+                          aria-label={`Reprocess ${doc.name}`}
+                          onClick={() => void handleReprocessDoc(doc)}
+                          className="p-1.5 rounded-lg text-on-surface-muted hover:text-brand-indigo disabled:opacity-40"
+                        >
+                          {isReprocessing ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-brand-indigo" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isDeleting || isReprocessing}
+                        aria-label={`Remove ${doc.name}`}
+                        onClick={() => void handleDeleteDoc(doc)}
+                        className="p-1.5 rounded-lg text-on-surface-muted hover:text-error disabled:opacity-40"
+                      >
+                        {isDeleting ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <p className="mt-2 pl-6 font-body text-body-md text-on-surface-muted line-clamp-2">
                     {doc.previewExcerpt}
@@ -628,9 +979,15 @@ export const DocumentIntelligenceView: React.FC<
             rows={3}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void handleAsk(question);
+              }
+            }}
             placeholder={
               documents.length === 0
-                ? "Upload or paste a document on the left to unlock source-grounded Q&A..."
+                ? "Upload a PDF or text file on the left to unlock source-grounded Q&A..."
                 : "Ask a question about your selected documents..."
             }
             className="w-full rounded-xl bg-surface border border-outline px-3.5 py-2.5 font-body text-body-md text-on-surface placeholder:text-on-surface-muted focus:bg-surface-card focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/15 focus:outline-none transition-all"
@@ -640,24 +997,27 @@ export const DocumentIntelligenceView: React.FC<
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => {
                     const q = "Summarize the core findings and key metrics.";
                     setQuestion(q);
                     void handleAsk(q);
                   }}
-                  className="font-label text-label-md text-brand-indigo hover:underline"
+                  className="font-label text-label-md text-brand-indigo hover:underline disabled:opacity-50"
                 >
                   Ask: Core findings
                 </button>
                 <span className="text-outline-strong">·</span>
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => {
-                    const q = "List all action items, owners, or deadlines mentioned.";
+                    const q =
+                      "List all action items, owners, or deadlines mentioned.";
                     setQuestion(q);
                     void handleAsk(q);
                   }}
-                  className="font-label text-label-md text-brand-indigo hover:underline"
+                  className="font-label text-label-md text-brand-indigo hover:underline disabled:opacity-50"
                 >
                   Ask: Action items
                 </button>
@@ -667,14 +1027,28 @@ export const DocumentIntelligenceView: React.FC<
                 No documents selected
               </span>
             )}
-            <button
-              type="submit"
-              disabled={loading || !question.trim() || selectedIds.length === 0}
-              className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap ml-auto"
-            >
-              <span>{loading ? "Retrieving..." : "Ask Document AI"}</span>
-              <Send className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2 ml-auto">
+              {loading && (
+                <button
+                  type="button"
+                  onClick={handleCancelAsk}
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-outline bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-hover"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Cancel</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={
+                  loading || !question.trim() || selectedIds.length === 0
+                }
+                className="inline-flex items-center gap-2 px-gutter-md py-2.5 rounded-xl bg-gradient-to-r from-[#795BFF] to-[#4D8DFF] text-white font-label text-label-lg hover:brightness-105 disabled:opacity-50 transition-all duration-150 whitespace-nowrap"
+              >
+                <span>{loading ? "Retrieving..." : "Ask Document AI"}</span>
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </form>
 
@@ -719,8 +1093,8 @@ export const DocumentIntelligenceView: React.FC<
               title="Ready for source-grounded answers"
               description={
                 documents.length === 0
-                  ? "Once you upload or paste a document, every answer will include verbatim excerpts from your files."
-                  : "Submit a question above to retrieve relevant vector chunks and inspect cited excerpts."
+                  ? "Once you upload a PDF or text file, every answer will include verbatim excerpts and page citations from your files."
+                  : "Submit a question above to retrieve relevant vector chunks and inspect verified source excerpts."
               }
             />
           </div>
@@ -739,10 +1113,19 @@ export const DocumentIntelligenceView: React.FC<
                       {result.retrievalMethod}
                     </span>
                   )}
-                  <span className="inline-flex items-center gap-1.5 text-success">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Confidence: {result.confidence}</span>
-                  </span>
+                  {(() => {
+                    const { colorClass, Icon } = confidenceStyle(
+                      result.confidence
+                    );
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1.5 ${colorClass}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>Confidence: {result.confidence}</span>
+                      </span>
+                    );
+                  })()}
                 </div>
               </div>
               <p className="font-body text-body-lg text-on-surface leading-relaxed whitespace-pre-wrap">
@@ -765,12 +1148,23 @@ export const DocumentIntelligenceView: React.FC<
                         <div className="flex items-center gap-2 font-label text-label-md text-brand-indigo min-w-0">
                           <FileText className="w-4 h-4 shrink-0" />
                           <span className="truncate">{cit.documentName}</span>
+                          {typeof cit.pageNumber === "number" &&
+                            cit.pageNumber > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-primary-container text-primary text-[11px] font-label tabular-nums shrink-0">
+                                Page {cit.pageNumber}
+                              </span>
+                            )}
                         </div>
                         <button
                           type="button"
                           onClick={() => {
+                            const pageSuffix =
+                              typeof cit.pageNumber === "number" &&
+                              cit.pageNumber > 0
+                                ? ` (Page ${cit.pageNumber})`
+                                : "";
                             navigator.clipboard?.writeText(
-                              `${cit.documentName}: "${cit.excerpt}"`
+                              `${cit.documentName}${pageSuffix}: "${cit.excerpt}"`
                             );
                             setCopiedCitationIdx(idx);
                             setTimeout(() => setCopiedCitationIdx(null), 1500);
@@ -815,11 +1209,12 @@ export const DocumentIntelligenceView: React.FC<
                     <button
                       key={idx}
                       type="button"
+                      disabled={loading}
                       onClick={() => {
                         setQuestion(fq);
                         void handleAsk(fq);
                       }}
-                      className="px-3 py-1.5 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150"
+                      className="px-3 py-1.5 rounded-xl border border-outline bg-surface hover:bg-surface-hover hover:border-brand-indigo/40 font-body text-body-md text-on-surface text-left transition-all duration-150 disabled:opacity-50"
                     >
                       {fq}
                     </button>

@@ -2,6 +2,8 @@ import { getMissingForGroup } from "../config/env.ts";
 import { ServiceConfigurationError } from "./groq.ts";
 
 export const EMBEDDING_DIMENSIONS = 1024;
+const CLOUDFLARE_EMBED_BATCH_SIZE = 20;
+const EMBED_TIMEOUT_MS = 30_000;
 
 export function getEmbeddingModel(): string {
   return process.env.CLOUDFLARE_EMBEDDING_MODEL?.trim() || "Not configured";
@@ -17,10 +19,58 @@ export function isEmbeddingsConfigured(): boolean {
   );
 }
 
+async function embedBatch(
+  endpoint: string,
+  apiToken: string,
+  embeddingModel: string,
+  batch: string[]
+): Promise<number[][]> {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+      "Content-Type": "application/json",
+    },
+    signal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
+    body: JSON.stringify({ text: batch }),
+  });
+
+  const payload = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    errors?: Array<{ message?: string }>;
+    result?: { data?: number[][] };
+  };
+
+  if (!res.ok || !payload.success || !payload.result?.data) {
+    const errMsg =
+      payload.errors?.[0]?.message ||
+      `Cloudflare embedding request failed (${res.status})`;
+    throw new Error(errMsg);
+  }
+
+  if (payload.result.data.length !== batch.length) {
+    throw new Error(
+      `Cloudflare embedding count mismatch: expected ${batch.length}, received ${payload.result.data.length}.`
+    );
+  }
+
+  for (const vec of payload.result.data) {
+    if (!Array.isArray(vec) || vec.length !== EMBEDDING_DIMENSIONS) {
+      throw new Error(
+        `Unexpected embedding dimension ${
+          Array.isArray(vec) ? vec.length : "invalid"
+        }; expected ${EMBEDDING_DIMENSIONS} for ${embeddingModel}.`
+      );
+    }
+  }
+
+  return payload.result.data;
+}
+
 /**
- * Generates 1024-dimension embeddings using Cloudflare Workers AI.
+ * Generates 1024-dimension embeddings using Cloudflare Workers AI (@cf/baai/bge-m3).
  * Uses CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, and CLOUDFLARE_EMBEDDING_MODEL exclusively.
- * Used identically for both indexing document chunks and embedding user queries.
+ * Automatically batches large multi-page PDF chunk arrays to stay within API limits.
  */
 export async function embedTexts(texts: string[]): Promise<number[][]> {
   const missing = getMissingForGroup([
@@ -49,37 +99,14 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
     accountId
   )}/ai/run/${embeddingModel}`;
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ text: texts }),
-  });
-
-  const payload = (await res.json().catch(() => ({}))) as {
-    success?: boolean;
-    errors?: Array<{ message?: string }>;
-    result?: { data?: number[][] };
-  };
-
-  if (!res.ok || !payload.success || !payload.result?.data) {
-    const errMsg =
-      payload.errors?.[0]?.message ||
-      `Cloudflare embedding request failed (${res.status})`;
-    throw new Error(errMsg);
+  const allEmbeddings: number[][] = [];
+  for (let i = 0; i < texts.length; i += CLOUDFLARE_EMBED_BATCH_SIZE) {
+    const batch = texts.slice(i, i + CLOUDFLARE_EMBED_BATCH_SIZE);
+    const vectors = await embedBatch(endpoint, apiToken, embeddingModel, batch);
+    allEmbeddings.push(...vectors);
   }
 
-  for (const vec of payload.result.data) {
-    if (vec.length !== EMBEDDING_DIMENSIONS) {
-      throw new Error(
-        `Unexpected embedding dimension ${vec.length}; expected ${EMBEDDING_DIMENSIONS} for ${embeddingModel}.`
-      );
-    }
-  }
-
-  return payload.result.data;
+  return allEmbeddings;
 }
 
 export function chunkText(

@@ -228,7 +228,11 @@ export const CinematicHomepage: React.FC<CinematicHomepageProps> = ({
         authMode === "register" ? "/api/auth/register" : "/api/auth/login";
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
         body: JSON.stringify({
           email: trimmedEmail,
           password: passwordInput,
